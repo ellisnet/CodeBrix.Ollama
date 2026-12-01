@@ -664,6 +664,11 @@ public sealed class ModelHost : IModelHost
         StringBuilder content = new StringBuilder();
         FinishReason finishReason = FinishReason.None;
         GenerationStatistics statistics = null;
+
+        //Qwen 3.5 often ends its reasoning with a stray ".c" + "w" token pair instead of a plain period, which
+        //  showed up on screen as e.g. "Let's write the response.cw". The model writes it; this filter drops the
+        //  "cw" at the end of the reasoning only. See ThinkingTailFilter for the evidence and the limits.
+        ThinkingTailFilter thinkingTail = new ThinkingTailFilter();
         IAsyncEnumerator<ChatUpdate> updates =
             model.ChatAsync(request, cancellationToken).GetAsyncEnumerator(cancellationToken);
 
@@ -701,15 +706,35 @@ public sealed class ModelHost : IModelHost
 
                 if (!string.IsNullOrEmpty(update.ThinkingDelta))
                 {
-                    yield return new ChatTurnUpdate
+                    //The filter may hold back a tail that could still be the stray ".cw" (see above), so a
+                    //  piece can come out shorter than it went in, or empty.
+                    string shown = thinkingTail.Push(update.ThinkingDelta);
+
+                    if (shown.Length > 0)
                     {
-                        Kind = ChatTurnUpdateKind.Thinking,
-                        Text = update.ThinkingDelta,
-                    };
+                        yield return new ChatTurnUpdate
+                        {
+                            Kind = ChatTurnUpdateKind.Thinking,
+                            Text = shown,
+                        };
+                    }
                 }
 
                 if (!string.IsNullOrEmpty(update.ContentDelta))
                 {
+                    //The answer has started, so the reasoning is over: release what the filter held back, with
+                    //  the stray "cw" removed if that is what the reasoning ended with.
+                    string reasoningTail = thinkingTail.Finish();
+
+                    if (reasoningTail.Length > 0)
+                    {
+                        yield return new ChatTurnUpdate
+                        {
+                            Kind = ChatTurnUpdateKind.Thinking,
+                            Text = reasoningTail,
+                        };
+                    }
+
                     content.Append(update.ContentDelta);
 
                     yield return new ChatTurnUpdate
@@ -729,6 +754,19 @@ public sealed class ModelHost : IModelHost
         finally
         {
             await updates.DisposeAsync().ConfigureAwait(false);
+        }
+
+        //A turn that ended while still reasoning (no answer at all, e.g. at the token limit): release what the
+        //  ".cw" filter held back, so the last characters of the reasoning are not lost.
+        string unfinishedReasoningTail = thinkingTail.Finish();
+
+        if (unfinishedReasoningTail.Length > 0)
+        {
+            yield return new ChatTurnUpdate
+            {
+                Kind = ChatTurnUpdateKind.Thinking,
+                Text = unfinishedReasoningTail,
+            };
         }
 
         lock (_gate)
