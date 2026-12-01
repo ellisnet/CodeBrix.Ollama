@@ -18,7 +18,8 @@ Samples, tools and other non-package content in this repository
 
   tests/CodeBrix.Ollama.Core.Tests/
       The shared project's own suite: the codec's round trip over its checked-in
-      fixtures, the merge-table reading, the compatibility guard, and the fence
+      fixtures, the merge-table reading, the cap on sub-graph nesting (on the
+      way in and on the way out), the compatibility guard, and the fence
       that hashes the shared project's whole non-private surface against a
       recorded value so that a change to it cannot ship without the guard's
       revision being bumped. Entirely offline and gated by nothing.

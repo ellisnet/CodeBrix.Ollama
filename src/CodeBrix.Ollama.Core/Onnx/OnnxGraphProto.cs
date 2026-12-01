@@ -60,18 +60,7 @@ internal sealed class OnnxGraphProto : IProtobufMessage
     /// </exception>
     internal static OnnxGraphProto Parse(ReadOnlySpan<byte> body)
     {
-        //A graph reaches its sub-graphs through node -> attribute -> graph, and that is the one place this
-        //codec recurses. Each level costs three stack frames, so a crafted file a few megabytes long nested
-        //deeply enough would overflow the stack - which no catch block survives, so it ends the process.
-        //The depth is counted per thread because a parse never leaves the thread it started on.
-        if (_nestingDepth > MaxNestingDepth)
-        {
-            throw new InvalidDataException(
-                "The ONNX file nests sub-graphs more than " + MaxNestingDepth + " deep, which no real model "
-                + "does; it is refused rather than parsed.");
-        }
-
-        _nestingDepth++;
+        EnterNesting("file", "parsed");
         try
         {
             return ParseBody(body);
@@ -80,6 +69,24 @@ internal sealed class OnnxGraphProto : IProtobufMessage
         {
             _nestingDepth--;
         }
+    }
+
+    //A graph reaches its sub-graphs through node -> attribute -> graph, and that is the one place this codec
+    //recurses - reading one, measuring one and writing one alike. Each level costs three stack frames, so a
+    //crafted file a few megabytes long, or a graph assembled in memory, nested deeply enough would overflow
+    //the stack - which no catch block survives, so it ends the process. The cap is therefore on the way out
+    //as well as on the way in: the size pass and the write pass refuse what the parser would refuse. The
+    //depth is counted per thread because none of the three passes leaves the thread it started on.
+    private static void EnterNesting(string subject, string refusedVerb)
+    {
+        if (_nestingDepth > MaxNestingDepth)
+        {
+            throw new InvalidDataException(
+                "The ONNX " + subject + " nests sub-graphs more than " + MaxNestingDepth + " deep, which no "
+                + "real model does; it is refused rather than " + refusedVerb + ".");
+        }
+
+        _nestingDepth++;
     }
 
     private static OnnxGraphProto ParseBody(ReadOnlySpan<byte> body)
@@ -163,7 +170,23 @@ internal sealed class OnnxGraphProto : IProtobufMessage
     }
 
     /// <inheritdoc />
+    /// <exception cref="InvalidDataException">
+    /// The graph holds sub-graphs nested more than <see cref="MaxNestingDepth"/> deep.
+    /// </exception>
     public int CalculateSize()
+    {
+        EnterNesting("model", "written");
+        try
+        {
+            return CalculateBodySize();
+        }
+        finally
+        {
+            _nestingDepth--;
+        }
+    }
+
+    private int CalculateBodySize()
     {
         int size = 0;
         foreach (OnnxNodeProto node in Nodes)
@@ -218,7 +241,23 @@ internal sealed class OnnxGraphProto : IProtobufMessage
     }
 
     /// <inheritdoc />
+    /// <exception cref="InvalidDataException">
+    /// The graph holds sub-graphs nested more than <see cref="MaxNestingDepth"/> deep.
+    /// </exception>
     public void WriteTo(ProtobufWriter writer)
+    {
+        EnterNesting("model", "written");
+        try
+        {
+            WriteBody(writer);
+        }
+        finally
+        {
+            _nestingDepth--;
+        }
+    }
+
+    private void WriteBody(ProtobufWriter writer)
     {
         UnknownFields.BeginWrite();
         if (Nodes.Count > 0)

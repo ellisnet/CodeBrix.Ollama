@@ -104,15 +104,13 @@ THE STATE OF THINGS, 2026-09-18
     the work, obtaining and manipulating, is
     ~/ClaudeHome/PLAN_codebrix_ollama_music_models_2026-09-16.md, and all of its
     phases are done.
-  * ModelRunner IS NOW WRITTEN AND TESTED, as of 2026-09-16. The library is
-    240 .cs files and about 29,500 lines: the hand-written P/Invoke binding
-    over the native engine, two chat-template engines (a clean-room Jinja and
-    a port of Go's text/template carrying Ollama's template package), the
-    thinking and tool-call parsers, the JSON-schema-to-GBNF converter, and the
-    inference engine behind ModelRunner.LoadAsync and IRunningModel. Its suite
-    is 46 test classes and 1,286 test cases as of 2026-09-18. Its
-    AGENT-README.txt at the repository root is a full consumer guide and no
-    longer a placeholder.
+  * ModelRunner IS NOW WRITTEN AND TESTED, as of 2026-09-16. It holds the
+    hand-written P/Invoke binding over the native engine, two chat-template
+    engines (a clean-room Jinja and a port of Go's text/template carrying
+    Ollama's template package), the thinking and tool-call parsers, the
+    JSON-schema-to-GBNF converter, and the inference engine behind
+    ModelRunner.LoadAsync and IRunningModel. Its AGENT-README.txt at the
+    repository root is a full consumer guide and no longer a placeholder.
   * ModelRunner NOW RUNS ONNX MODELS WITH NOTHING INSTALLED, and as of
     2026-09-18 it GENERATES TEXT from one as well as music. The managed
     interpreter under Onnx/ runs 41 operators, contributed and quantized ones
@@ -331,7 +329,7 @@ REPOSITORY LAYOUT
       InternalsVisibleTo.cs      grants CodeBrix.Ollama.ModelManager.Tests and
                                  CodeBrix.Ollama.ModelManager.Python.Tests
 
-    src/CodeBrix.Ollama.ModelRunner/    the managed library (378 .cs files)
+    src/CodeBrix.Ollama.ModelRunner/    the managed library
       Contracts/                 the public surface the engine implements: the
                                  static entry point ModelRunner, IRunningModel,
                                  ModelDetails, the chat types (ChatMessage,
@@ -472,7 +470,9 @@ REPOSITORY LAYOUT
       Onnx/                      the codec's own tests: OnnxModelTests (the
                                  round trip of every fixture, byte for byte,
                                  the unmodelled fields, the side files),
-                                 OnnxSaveOptionsTests, OnnxFixtureFiles and
+                                 OnnxSaveOptionsTests, OnnxGraphProtoTests (the
+                                 cap on sub-graph nesting, on the way in and on
+                                 the way out), OnnxFixtureFiles and
                                  OnnxModelComparison, which the two ModelManager
                                  test projects LINK
       Onnx/Fixtures/             this project's OWN COPY of the ONNX ORACLE
@@ -682,96 +682,95 @@ downloaded at build time.
 
 TESTING
 =======
-    tests/CodeBrix.Ollama.Core.Tests -- xunit.v3 4.0.1, Microsoft.NET.Test.Sdk
-    18.10.1, xunit.runner.visualstudio 4.0.0 and
-    SilverAssertions.ApacheLicenseForever 1.0.248.1071, the same four packages
-    at the same versions as every other suite here. 5 test classes and 27 test
-    cases as of 2026-09-18, NONE of them gated - the codec reads files and the
-    contract guard compares two integers. 16 of those cases are the codec and
-    merge-table tests that moved out of the ModelManager suite when the codec
-    moved into the shared project; the other 11 are new with it.
+    EVERY SUITE HERE USES THE SAME FOUR TEST PACKAGES, AT THE SAME VERSIONS AS
+    EACH OTHER: xunit.v3, Microsoft.NET.Test.Sdk, xunit.runner.visualstudio and
+    SilverAssertions.ApacheLicenseForever. The versions live in the .csproj
+    files and are deliberately not repeated here - a package bump should be one
+    edit, not two. Counts of test classes and test cases are deliberately not
+    recorded here either: `-list classes` on a built test executable prints the
+    class names and a run prints the totals, which is the only place either of
+    them is ever current.
 
-    tests/CodeBrix.Ollama.ModelManager.Tests -- the same four packages at the
-    same versions. 84 test classes and 1,823 test cases as of 2026-09-18, of
-    which 13 are [EnvGatedFact] members that skip unless their variable is set.
-    It stood at 86 classes and 1,839 cases until the codec moved into
-    CodeBrix.Ollama.Core and took OnnxModelTests (11), OnnxSaveOptionsTests (3)
-    and the two merge-table cases of Gpt2BpeTokenizerExportTests with it; the
-    QUANTIZER's tests and their oracle fixtures stayed here. `-list classes` on
-    the built executable prints the class names, which is the quickest way to
-    check this against the tree.
+    tests/CodeBrix.Ollama.Core.Tests -- the shared project's own suite. NONE of
+    it is gated: the codec reads files, the contract guard compares two
+    integers and the sub-graph nesting cap counts levels. The codec and
+    merge-table tests here moved out of the ModelManager suite when the codec
+    moved into the shared project; the rest arrived with it.
 
-    tests/CodeBrix.Ollama.ModelRunner.Tests -- the same four packages at the
-    same versions. 81 test classes and 3,075 test cases as of 2026-09-18, of
-    which 30 are [EnvGatedFact] members that skip unless their variable is set.
-    The suite stood at 44 classes and 1,258 cases from 2026-09-16 until
-    2026-09-18, when quantization added ModelQuantizerTests (25 cases) and
-    GgufQuantizationTypeTests (3), and then the MANAGED ONNX ENGINE added eight
-    more classes and 731 cases, the CONTRIBUTED AND QUANTIZED OPERATORS three
-    more classes and 332, and THE MIDI GENERATION DRIVER twelve more classes
-    and 269, and THE TEXT GENERATION DRIVER eight more classes and 366 -
-    every one of those 635 offline, which is why the skipped count did not
-    move. THE PERFORMANCE PASS then added two classes and 44 cases, also all
-    offline: the load's memory accounting, the performance-core discovery, and
-    the fences that hold a PROMPT's arithmetic to what the same rows give ONE AT
-    A TIME, bit for bit, on all three arithmetic paths - which is what makes a
-    kernel that reorders the WORK provably safe when the answers may not be
-    reordered. THE THREAD CAP then added 47 more, also offline, across three
-    new classes (EngineThreadCountTests, OnnxExecutionSettingsTests,
-    ModelRunnerOptionsTests) and four existing ones, while
+    tests/CodeBrix.Ollama.ModelManager.Tests -- offline by default, with a
+    handful of [EnvGatedFact] members that skip unless their variable is set.
+    When the codec moved into CodeBrix.Ollama.Core it took OnnxModelTests,
+    OnnxSaveOptionsTests and the two merge-table cases of
+    Gpt2BpeTokenizerExportTests with it; the QUANTIZER's tests and their oracle
+    fixtures stayed here.
+
+    tests/CodeBrix.Ollama.ModelRunner.Tests -- offline by default, with
+    [EnvGatedFact] members that skip unless their variable is set. It grew with
+    the library, and every one of these additions is offline, which is why the
+    skipped count never moved: quantization brought ModelQuantizerTests and
+    GgufQuantizationTypeTests; the MANAGED ONNX ENGINE, the CONTRIBUTED AND
+    QUANTIZED OPERATORS, THE MIDI GENERATION DRIVER and THE TEXT GENERATION
+    DRIVER each brought classes of their own. THE PERFORMANCE PASS added the
+    load's memory accounting, the performance-core discovery, and the fences
+    that hold a PROMPT's arithmetic to what the same rows give ONE AT A TIME,
+    bit for bit, on all three arithmetic paths - which is what makes a kernel
+    that reorders the WORK provably safe when the answers may not be reordered.
+    THE THREAD CAP added EngineThreadCountTests, OnnxExecutionSettingsTests and
+    ModelRunnerOptionsTests, and cases in four existing classes, while
     OnnxPerformanceCoresTests became EnginePerformanceCoresTests and handed its
-    two default-thread cases to OnnxExecutionSettingsTests. 796 of the total is
-    one theory run four ways:
-    every one of the 199 checked-in operator oracles is run on the widest
-    kernels, again with buffer reuse switched off and compared bit for bit
-    against the run that reused them, again on the portable vector path and
-    again on the scalar path. The whole suite still runs in under two seconds and still
-    reaches nothing outside the repository.
+    two default-thread cases to OnnxExecutionSettingsTests. MOST OF THE SUITE
+    IS ONE THEORY RUN FOUR WAYS: every checked-in operator oracle is run on the
+    widest kernels, again with buffer reuse switched off and compared bit for
+    bit against the run that reused them, again on the portable vector path and
+    again on the scalar path. The whole suite reaches nothing outside the
+    repository.
 
-    tests/CodeBrix.Ollama.EndToEnd.Tests -- the same four packages at the same
-    versions. THE ONLY PROJECT THAT REFERENCES BOTH LIBRARIES, and the only
-    place where a model the store made is run by the runner; the libraries
-    themselves must never reference each other, which is why this lives in a
-    test project and not in either of them. 8 test classes and 30 test cases as
-    of 2026-09-18, EVERY ONE of them gated: with
-    CODEBRIX_OLLAMA_RUN_LIVE_TESTS unset the whole assembly skips in under a
-    tenth of a second and nothing is downloaded, converted or loaded. See
-    CONVERTING TO GGUF, END TO END below for what the three GGUF classes do and
-    what they measured, THE MANAGED ONNX ENGINE for the three that run real
-    graphs through the managed interpreter and compare every output with
-    onnxruntime's, THE MIDI GENERATION DRIVER for the seventh, which holds the
-    MIDI driver to the music the publisher's own Python writes, and THE TEXT
-    GENERATION DRIVER for the eighth, which holds the text driver to the tokens
-    the bundle's own runtime writes.
+    tests/CodeBrix.Ollama.EndToEnd.Tests -- THE ONLY PROJECT THAT REFERENCES
+    BOTH LIBRARIES, and the only place where a model the store made is run by
+    the runner; the libraries themselves must never reference each other, which
+    is why this lives in a test project and not in either of them. EVERY TEST
+    IN IT IS GATED: with CODEBRIX_OLLAMA_RUN_LIVE_TESTS unset the whole
+    assembly skips in a fraction of a second and nothing is downloaded,
+    converted or loaded. See CONVERTING TO GGUF, END TO END below for what the
+    GGUF classes do and what they measured, THE MANAGED ONNX ENGINE for the
+    classes that run real graphs through the managed interpreter and compare
+    every output with onnxruntime's, THE MIDI GENERATION DRIVER for the class
+    that holds the MIDI driver to the music the publisher's own Python writes,
+    and THE TEXT GENERATION DRIVER for the one that holds the text driver to
+    the tokens the bundle's own runtime writes.
 
-    tests/CodeBrix.Ollama.ModelManager.Python.Tests -- the same four packages
-    at the same versions. 6 test classes and 43 test cases as of 2026-09-17,
-    EVERY ONE of them [EnvGatedFact]: 25 need the Python gate alone, and the
-    four export tests, the automatic-route test, the seven reduction tests and
-    the six engine comparisons need the live gate as well. It is a separate
-    executable because a CPython interpreter belongs to a process, is started
-    once and cannot be restarted: run beside the offline suite, it would leave
-    every later test in that run with an interpreter nobody asked for.
+    tests/CodeBrix.Ollama.ModelManager.Python.Tests -- EVERY TEST IN IT IS AN
+    [EnvGatedFact]: most need the Python gate alone, and the export tests, the
+    automatic-route test, the reduction tests and the engine comparisons need
+    the live gate as well. It is a separate executable because a CPython
+    interpreter belongs to a process, is started once and cannot be restarted:
+    run beside the offline suite, it would leave every later test in that run
+    with an interpreter nobody asked for.
 
 ALL FIVE SUITES ARE OFFLINE BY DEFAULT. None needs a daemon, a server, a model
-file or a network: the Core suite runs in a fifth of a second, ModelManager's in
-a few seconds on a warm machine
-and ModelRunner's in under three, and ModelRunner's three seconds include
-loading the tiny conformance model through the real native library and checking
-the logits it produces. The Python suite with its gate closed runs in a quarter
-of a second and starts nothing, and the end-to-end suite with its gate closed
-skips every test in under a tenth. The tests that are exceptions are gated - see
-THE ENVIRONMENT GATE below.
+file or a network. The Core suite is the quickest by a wide margin, and
+ModelRunner's time includes loading the tiny conformance model through the real
+native library and checking the logits it produces; the three suites that do
+work finish well inside a minute between them on a warm machine. The Python
+suite with its gate closed starts nothing, and the end-to-end suite with its
+gate closed skips every test in a fraction of a second. The tests that are
+exceptions are gated - see THE ENVIRONMENT GATE below.
 
 HOW TO RUN IT
 -------------
     dotnet test CodeBrix.Ollama.slnx
 
-RUNNER NOTE: the family records that on SDK 10.0.400 `dotnet test` can report
-ZERO TESTS for an xunit.v3 project. It did not happen here - on SDK 10.0.401
-`dotnet test --solution` found and ran every test in the solution - but running
-the built entry point directly is still the better habit while iterating. It is
-a normal executable, it gives clean per-class counts, and it takes filters:
+RUNNER NOTE: the family records that on some SDK and machine combinations
+`dotnet test` can report ZERO TESTS for an xunit.v3 project - the runner mode
+global.json selects finds nothing, while the same assembly run as an executable
+runs every test. It happened here once, on the Windows 11 x64 machine on
+2026-09-15 (SDK 10.0.401, `dotnet test tests/CodeBrix.Ollama.ModelManager.Tests`
+reported "Zero tests ran", exit code 5), and it does not reproduce there now: on
+2026-11-30, with a newer SDK and newer test packages, `dotnet test
+CodeBrix.Ollama.slnx` found and ran every suite in the solution on that machine.
+Running the built entry point directly is still the better habit while
+iterating. It is a normal executable, it gives clean per-class counts, and it
+takes filters:
 
     dotnet build tests/CodeBrix.Ollama.ModelManager.Tests -c Release
     tests/CodeBrix.Ollama.ModelManager.Tests/bin/Release/net10.0/\
@@ -790,11 +789,14 @@ CodeBrix.Ollama.ModelRunner.Tests \
         -class CodeBrix.Ollama.ModelRunner.Tests.JinjaFixtureTests
 
 `-list classes` on either executable prints the class names, which is the
-quickest way to check a count in this file against the tree.
+quickest way to see what a suite holds; this file records no counts to check it
+against.
 
 global.json at the repository root sets "test": { "runner":
-"Microsoft.Testing.Platform" } and nothing else - no SDK pin. MSBuild finds
-it by walking up.
+"Microsoft.Testing.Platform" } and pins the SDK, with rollForward
+"latestFeature" and allowPrerelease false, so a machine on a newer feature band
+still builds. Read global.json for the pinned version; it is not repeated here.
+MSBuild finds it by walking up.
 
 xunit.runner.json IS COPIED TO OUTPUT BY AN EXPLICIT CSPROJ ITEM in both test
 projects:
@@ -892,8 +894,8 @@ THE PYTHON GATE, IN FULL. The whole of ModelManager.Python.Tests is gated, and
 the gate is checked in TWO places on purpose: on every test member, and in the
 assembly fixture's constructor. The fixture is what starts the one interpreter
 the assembly has, and it must start NOTHING in a run where every test is going
-to skip - so with the gate closed the run is 43 skipped, a tenth of a second,
-and no CPython is touched at all.
+to skip - so with the gate closed every test in it skips, in a fraction of a
+second, and no CPython is touched at all.
 
     CODEBRIX_OLLAMA_RUN_PYTHON_TESTS=1 \
     CODEBRIX_OLLAMA_PYTHON_VENV=$HOME/venvs/codebrix-ollama \
@@ -1265,10 +1267,10 @@ twelve are MusicModelLiveTests, which pull real bundles from their publishers:
     LIVE + MUSECOCO                 2 more, about 14.8 GiB
     LIVE + LARGE_MUSIC              7 more, about 10.4 GiB
 
-The default run is therefore 1815 total / 1802 passed / 13 skipped as of
-2026-09-18; with the live gate alone it is 1815 / 1806 / 9, and with all three
-open it is 1815 / 1815 / 0. The Python and end-to-end tests are NOT in this
-suite and no gate of theirs changes these numbers.
+The default run therefore skips those thirteen and nothing else; with the live
+gate alone, nine are still skipped - the MUSECOCO and LARGE_MUSIC definitions;
+with all three gates open, none is. The Python and end-to-end tests are NOT in
+this suite, and no gate of theirs changes what this one skips.
 
 A THIRTEENTH DEFINITION, the ONNX-only view of the SkyTNT tv2o-medium
 repository, carries the live gate but has NO live test in this suite: it exists
@@ -1315,24 +1317,22 @@ the model, reads its GGUF metadata back, checks the resolved file's length
 against the manifest layer's size, lists it, deletes it and confirms the blobs
 directory is empty again.
 
-IN ModelRunner.Tests 30 members are gated, in three classes:
+IN ModelRunner.Tests the gated members sit in three classes:
 
-    SmolLmLiveTests        14   probe, load, tokenize round trip, completion,
-                                streaming, stop sequences, grammars, the
-                                prefix cache, embeddings, cancellation
-    SmolLmChatLiveTests     7   the chat layer: both dialects, streaming,
-                                thinking, tools, JSON response format, cache
-                                reuse on a second turn
-    Qwen35LiveTests         9   the 35B hybrid MoE: probe, a one-word answer,
-                                reasoning, tool calling, a tool result handed
-                                back, and the UseExtraBufferTypes comparison
+    SmolLmLiveTests        probe, load, tokenize round trip, completion,
+                           streaming, stop sequences, grammars, the prefix
+                           cache, embeddings, cancellation
+    SmolLmChatLiveTests    the chat layer: both dialects, streaming, thinking,
+                           tools, JSON response format, cache reuse on a
+                           second turn
+    Qwen35LiveTests        the 35B hybrid MoE: probe, a one-word answer,
+                           reasoning, tool calling, a tool result handed back,
+                           and the UseExtraBufferTypes comparison
 
 The first two classes need only CODEBRIX_OLLAMA_RUN_LIVE_TESTS; Qwen35LiveTests
-needs BOTH gates. So the three runs are:
-
-    no variables set     1258 total / 1228 passed / 30 skipped   (~2.6 s)
-    LIVE only            1258 total / 1249 passed /  9 skipped
-    LIVE and QWEN35      1258 total / 1258 passed /  0 skipped
+needs BOTH gates. So with no variables set all three classes skip, with LIVE
+alone only Qwen35LiveTests does, and with LIVE and QWEN35 together none of them
+does.
 
 WHAT THE LIVE TESTS DOWNLOAD, through Infrastructure/ModelDownloader.cs, into
 the cache directory above:
@@ -4530,12 +4530,15 @@ do not describe the commit state in this file, because it goes stale.
 WHAT HAS BEEN VALIDATED, AND ON WHAT
 ------------------------------------
 Everything below was done on the Intel Mac mini (2018), i7-8700B, macOS 15.8,
-x86_64, .NET SDK 10.0.401, except where a bullet names another machine. (Later
-the same day, on the Windows 11
+x86_64, .NET SDK 10.0.401, except where a bullet names another machine. The
+counts a bullet records are what that run printed on that day; they are
+evidence, not a target - nothing in this file tracks what a suite holds now.
+(Later the same day, on the Windows 11
 x64 machine with the same SDK: the solution built 0/0 in Release, the packed
 ModelRunner listed all seven runtimes/<rid>/native/ pairs with no doubled
-path, and the ModelManager executable ran 789/788/1 - but see the
-`dotnet test` note under WHAT HAS NOT BEEN VALIDATED.)
+path, and the ModelManager executable ran 789/788/1, while `dotnet test` on
+that machine found nothing - see the RUNNER NOTE under HOW TO RUN IT, where
+that is recorded and where its later disappearance is recorded too.)
 
   * `dotnet build CodeBrix.Ollama.slnx -c Release` - 0 warnings, 0 errors.
     Re-checked for ModelRunner alone on 2026-09-16 with --no-incremental after
@@ -4544,7 +4547,8 @@ path, and the ModelManager executable ran 789/788/1 - but see the
   * The ModelManager suite - 789 total, 788 passed, 1 skipped, about two
     seconds, with no network. Run both ways: through `dotnet test` and by
     running the built executable directly. That was the suite before the
-    bundle work; the counts to expect now are under THE ENVIRONMENT GATE.
+    bundle work, and it has grown a great deal since; what it holds now comes
+    from a run, not from this file.
   * The ModelRunner suite, 2026-09-16, as the built executable - 1258 total,
     1228 passed, 0 failed, 30 skipped, 2.6 seconds, with no network. Opening
     CODEBRIX_OLLAMA_RUN_LIVE_TESTS leaves 9 skipped (the Qwen class); opening
@@ -4956,6 +4960,21 @@ path, and the ModelManager executable ran 789/788/1 - but see the
     osx-arm64 native was built and gated the same way on the Apple Silicon
     Mac mini, including the Metal conformance pass; its record is in
     BUILD-PROVENANCE.txt.
+  * ALL THREE OFFLINE SUITES ON WINDOWS, 2026-11-30, on the Windows 11 x64
+    machine, which until then had run the ModelManager suite once and the
+    others never. The solution built 0 warnings / 0 errors in Release, and
+    Core.Tests, ModelManager.Tests and ModelRunner.Tests each ran with zero
+    failures - first as their built executables, then through `dotnet test
+    CodeBrix.Ollama.slnx`, which found and ran every suite in the solution,
+    gated ones included and skipping as they should. So the Path.Combine
+    argument, the Windows branch of the physical-core detection and the
+    runner itself all have Windows evidence behind them now. The one failure
+    in that sitting was found and fixed on the way: the sub-graph nesting cap
+    guarded the read path only, so OnnxGraphProtoTests arranged a graph nested
+    two thousand deep, the uncapped size pass recursed through it and the
+    process died of a stack overflow - the same test passes on Linux and
+    macOS, where a thread gets eight megabytes of stack instead of one. The
+    cap is now on the size and write passes as well.
 
 WHAT HAS NOT BEEN VALIDATED
 ---------------------------
@@ -5029,29 +5048,15 @@ WHAT HAS NOT BEEN VALIDATED
     on Linux only. Nothing in the feature is platform-specific - the temporary
     folder comes from the system temporary directory and the tools are the
     publisher's own - but it has not been watched anywhere else.
-  * THE ModelManager SUITE ON WINDOWS - RUN ONCE, 2026-09-15; THE ModelRunner
-    SUITE ON WINDOWS - NEVER. On the Windows 11 x64 machine (.NET SDK
-    10.0.401) the solution built 0 warnings / 0 errors in Release, and the
-    built executable
-    tests/.../bin/Release/net10.0/CodeBrix.Ollama.ModelManager.Tests.exe ran
-    789 total / 788 passed / 1 skipped in 3.7 s - the same result as macOS
-    and Linux, so the Path.Combine argument now has evidence behind it.
-    `dotnet test tests/CodeBrix.Ollama.ModelManager.Tests -c Release` on that
-    machine reported "Zero tests ran", exit code 5, with and without
-    --no-build. That is a known Microsoft.Testing.Platform behaviour across
-    the CodeBrix family, not a fault in this repository: on some SDK and
-    machine combinations the runner mode that global.json selects finds no
-    tests in an xunit.v3 project, while the same assembly run as the
-    executable runs every one. The executable's counts are authoritative;
-    quote those. (On the Linux workstation the same SDK found and ran all
-    2046 through `dotnet test --solution`, so it varies by machine.) The
-    ModelRunner suite's first Windows run is also the first execution of the
-    Windows branch of Engine/EnginePhysicalCores.cs
-    (GetLogicalProcessorInformationEx filtered to RelationProcessorCore),
-    which was written on Linux, compiles everywhere and has run nowhere;
-    ParameterMapperTests.ResolveThreads_falls_back_to_the_physical_core_count
-    is the test that exercises it, and on a hyper-threaded machine the count
-    it reports should be half of Environment.ProcessorCount.
+  * THE MANAGED SUITES ON ANY WINDOWS BUT win-x64. All three offline suites
+    now run on the Windows 11 x64 machine, both as their built executables and
+    through `dotnet test` - see the bullet for 2026-11-30 under WHAT HAS BEEN
+    VALIDATED - which also put the first real execution behind the Windows
+    branch of Engine/EnginePhysicalCores.cs (GetLogicalProcessorInformationEx
+    filtered to RelationProcessorCore), through
+    ParameterMapperTests.ResolveThreads_falls_back_to_the_physical_core_count.
+    win-arm64 is a different machine and a different story: see THE WIN-ARM64
+    NATIVE SLICE below.
 
   * THE MANAGED ENGINE ON A GRAPH TOO LARGE FOR ONE MESSAGE. It decides to
     write the weights into a file of their own by the same rule the Python
@@ -5087,9 +5092,10 @@ WHAT HAS NOT BEEN VALIDATED
     EnginePerformanceCores reads the operating system's own answer on Linux
     (Intel-style hybrid and ARM big.LITTLE), macOS and Windows, and every
     format it parses is unit-tested from strings - but only the Linux
-    Intel-hybrid branch has ever answered on real hardware. The macOS and
-    Windows branches have never been executed. Everywhere the detection answers
-    nought the fallback is the physical core count.
+    Intel-hybrid branch and the Windows branch have answered on real hardware,
+    the Windows one on win-x64 on 2026-11-30. The macOS branch has never been
+    executed. Everywhere the detection answers nought the fallback is the
+    physical core count.
 
   * THE THREAD CAP ON A MACHINE THAT IS NOT THIS ONE. ModelRunnerOptions
     .MaxThreads and OnnxRunnerOptions.MaxThreads are unit-tested against a
@@ -5382,9 +5388,10 @@ Other live/Python suites remain opt-in; a gated skip is not a validation claim.
 The existing SkyTNT 1000-event regression completed in 18.65647s with exact
 event agreement against the prior optimized baseline.
 
-Release packages were built locally with validation BuildVersion=1.0.265.0 and
-their contents inspected. Runner has no NuGet dependencies; Manager's sole
-package dependency is CodeBrix.Python.MitLicenseForever 1.0.260.1181. Both include
+Release packages were built locally with a validation BuildVersion and their
+contents inspected. Runner has no NuGet dependencies; Manager's sole package
+dependency is CodeBrix.Python.MitLicenseForever, at whatever version its
+.csproj names. Both include
 the internal Core assembly and MUSECOCO-README.txt; Runner retains its existing
 native assets. The current MuseCoco exporter is embedded in Manager. No Core
 source changes, library cross-reference, or additional native engine was added.
