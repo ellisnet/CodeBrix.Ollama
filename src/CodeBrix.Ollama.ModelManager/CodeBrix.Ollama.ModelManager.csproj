@@ -75,7 +75,7 @@
     lives in Python/PythonHost.cs, so the runtime loads that assembly only when a Python feature runs.
   -->
   <ItemGroup>
-    <PackageReference Include="CodeBrix.Python.MitLicenseForever" Version="1.0.260.1181" />
+    <PackageReference Include="CodeBrix.Python.MitLicenseForever" Version="1.0.335.210" />
   </ItemGroup>
 
   <!--
@@ -105,7 +105,7 @@
 
   <Target Name="IncludeCoreInPackage" DependsOnTargets="ResolveReferences">
     <ItemGroup>
-      <BuildOutputInPackage Include="@(ReferenceCopyLocalPaths->WithMetadataValue('ReferenceSourceTarget', 'ProjectReference'))" />
+      <BuildOutputInPackage Include="@(ReferenceCopyLocalPaths-&gt;WithMetadataValue('ReferenceSourceTarget', 'ProjectReference'))" />
     </ItemGroup>
   </Target>
 
