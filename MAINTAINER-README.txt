@@ -4972,9 +4972,11 @@ that is recorded and where its later disappearance is recorded too.)
     in that sitting was found and fixed on the way: the sub-graph nesting cap
     guarded the read path only, so OnnxGraphProtoTests arranged a graph nested
     two thousand deep, the uncapped size pass recursed through it and the
-    process died of a stack overflow - the same test passes on Linux and
-    macOS, where a thread gets eight megabytes of stack instead of one. The
-    cap is now on the size and write passes as well.
+    process died of a stack overflow. Why it had not shown up before is a
+    stack size: a thread gets about a megabyte on Windows and several times
+    that on Linux and macOS, so the same recursion fits there and the test had
+    never been run here. The cap is now on the size and write passes as well,
+    and the test builds its over-cap bytes without recursing at all.
 
 WHAT HAS NOT BEEN VALIDATED
 ---------------------------
