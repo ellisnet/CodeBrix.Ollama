@@ -164,6 +164,19 @@ public interface IModelStore
     /// temporary folder removed. On a machine whose temporary directory is in memory, point TMPDIR at a
     /// real file system first - a checkpoint is gigabytes.
     /// </para>
+    /// <para>
+    /// <see cref="ExportRoute.SnacDecoder"/>, which is only ever taken when it is named, is this library's
+    /// own managed exporter for the decoder of a SNAC audio codec checkpoint: it needs no Python, reads the
+    /// checkpoint straight out of the store and reports "exporting", "collecting", "writing manifest" and
+    /// "success".
+    /// </para>
+    /// <para>
+    /// <see cref="ExportRoute.VoxCpm2"/>, also only ever taken when it is named, is this library's own managed
+    /// exporter for OpenBMB's VoxCPM2 text-to-speech model: it needs no Python, reads <c>model.safetensors</c> and
+    /// <c>audiovae.pth</c> straight out of the store, writes seven graphs with their side files,
+    /// <c>voxcpm2.json</c> and copies of the tokenizer files, and reports "exporting", then
+    /// "exporting &lt;file&gt;" for each file it writes, then "collecting", "writing manifest" and "success".
+    /// </para>
     /// </remarks>
     /// <param name="name">The model name. It must name a bundle.</param>
     /// <param name="options">
@@ -200,6 +213,30 @@ public interface IModelStore
     /// and <see cref="ExportRoute.Optimum"/>, the bundle's <c>tokenizer_config.json</c>,
     /// <c>chat_template.json</c> or <c>processor_config.json</c> names a chat template with a name that is
     /// not a plain file name, which is refused before any Python runs.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// A MuseCoco route or <see cref="ExportRoute.SnacDecoder"/> was asked for a precision other than fp32, or
+    /// <see cref="ExportRoute.VoxCpm2"/> for one other than int8 or fp32.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// <see cref="ExportRoute.SnacDecoder"/> was named for a SNAC model whose decoder has a local attention
+    /// layer, which that route does not build; or <see cref="ExportRoute.VoxCpm2"/> for a model whose configuration
+    /// asks for something that route does not build (<c>use_mup</c>, a rotary scaling other than LongRoPE, a
+    /// diffusion transformer in mean mode, an audio VAE with a noise block or another conditioning).
+    /// </exception>
+    /// <exception cref="CheckpointFormatException">
+    /// <see cref="ExportRoute.SnacDecoder"/> was named and the bundle's <c>config.json</c> is not a SNAC
+    /// configuration, it holds no checkpoint, or the checkpoint is not the model its configuration describes:
+    /// a tensor is missing, unrecognised, of another shape or not single precision. Or
+    /// <see cref="ExportRoute.VoxCpm2"/> was named and the bundle is not a VoxCPM2 checkpoint: its
+    /// <c>config.json</c> does not say <c>"architecture": "voxcpm2"</c>, a file the route reads is missing from the
+    /// bundle root, or a tensor of <c>model.safetensors</c> or <c>audiovae.pth</c> is missing, unrecognised, of
+    /// another shape or of a type the route does not read.
+    /// </exception>
+    /// <exception cref="PickleRefusedException">
+    /// <see cref="ExportRoute.SnacDecoder"/> read a <c>pytorch_model.bin</c>, or <see cref="ExportRoute.VoxCpm2"/>
+    /// an <c>audiovae.pth</c>, whose pickle asks for something the restricted reader refuses. (It is a
+    /// <see cref="ModelManagerException"/>.)
     /// </exception>
     /// <exception cref="ModelManagerException">
     /// The output name is taken and <see cref="ExportOptions.Overwrite"/> is not set, or the tool wrote
@@ -305,6 +342,16 @@ public interface IModelStore
     /// The result records its provenance the way every derived artifact of this library does: which model
     /// it came from, that this library made it, and what it was asked for. The source's licence record is
     /// carried over unchanged, and a licence TEXT the source ships becomes a licence layer.
+    /// </para>
+    /// <para>
+    /// A QWEN3-TTS checkpoint (<c>Qwen3TTSForConditionalGeneration</c>, any variant - Base, VoiceDesign,
+    /// CustomVoice) is written as the TWO files the inference engine's Qwen3-TTS support loads, stored as one
+    /// model: the backbone (<c>qwen3tts</c>) is its model layer and the multimodal projector (<c>general.type</c>
+    /// <c>mmproj</c>: the code predictor, the speech tokenizer's decoder and, for Base, the speaker encoder) is a
+    /// projector layer, so <see cref="ResolveAsync"/> returns <see cref="ResolvedModel.ModelPath"/> and
+    /// <see cref="ResolvedModel.ProjectorPaths"/> together. The progress reports "writing projector gguf" after
+    /// "writing gguf", no stop parameter is written, and <see cref="ConvertResult.ProjectorTensorCount"/> and
+    /// <see cref="ConvertResult.ProjectorBytes"/> describe the projector.
     /// </para>
     /// </remarks>
     /// <param name="name">The model name. It must name a bundle holding a transformers checkpoint.</param>

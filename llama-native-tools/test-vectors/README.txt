@@ -96,6 +96,34 @@ HOW THE REFERENCE WAS ESTABLISHED (2026-09-15)
      runs must land within tolerance of this AVX2-generated reference; if one
      does not, the reference stays and the disagreement is investigated.
 
+THE REFERENCE AT llama.cpp b12891 (2026-11-30) - KEPT, AND WHY THE SPREADS MOVED
+--------------------------------------------------------------------------------
+EXPECTED.txt is the b10221 AVX2 reference and was NOT changed when the vendored
+snapshot moved to b12891. Both macOS slices passed against it; the generator
+still reproduced the committed model byte for byte on both. The spreads moved,
+for two reasons that were each pinned down with a one-op probe run against the
+b10221 and b12891 libraries side by side (macos/README.txt has the detail):
+
+  CPU path, every architecture: max |diff| 1.16e-04, with IDENTICAL
+    per-position values on arm64 (NEON) and x64 (AVX2, under Rosetta 2). At
+    position 0 it is still 5e-08. b12891's CPU F16 x F32 matrix multiply keeps
+    the F32 operand in F32 where b10221 rounded it to F16; the model's
+    attention multiplies by the F16 K/V cache, so from position 1 on the new,
+    more accurate kernel no longer reproduces the F16 rounding that is baked
+    into this reference. The 4.98e-08 that x64 used to show was "the same
+    rounding as the reference", not "exact".
+  Metal path: max |diff| 5.94e-04 (1.14e-04 at b10221 on the same machine).
+    ggml-metal now routes this model's small F32 matmuls (k = 32, 12 tokens)
+    through its half-precision simdgroup kernel, which b10221 used only for
+    larger k. Still inside the tolerance, by a factor of about 1.7 rather
+    than about 9.
+
+Neither is a reason to edit EXPECTED.txt or the tolerance. If a later snapshot
+or RID lands closer to 1e-3, look before accepting, as above. Re-establishing
+the reference on b12891's CPU path would bring every CPU RID back to ~1e-7 -
+that is a deliberate decision for Jeremy, made together with rebuilding every
+RID, never a way to make one failing build pass.
+
 REGENERATING THE REFERENCE
 --------------------------------------------------------------------------------
 Only ever needed if generate-test-model.c or the prompt in conformance-check.c

@@ -64,7 +64,38 @@ one is ever stored, follows whichever rule its size needs.
 
 STORED SO FAR
 --------------------------------------------------------------------------------
-  osx-x64    stored 2026-09-15 from the Intel Mac mini's output/ tree - the
+  2026-12-01 - BOTH macOS TWINS REPLACED AGAIN (llama.cpp b12891, with libmtmd,
+             built with ../patches/001 and 002). The 2026-11-30 entry below
+             describes the unpatched b12891 twins, which were REPLACED, not
+             kept. Now stored, from the Apple Silicon Mac mini's output/ tree:
+  osx-arm64  the 14,653,560-byte unstripped dylib (sha256 f13cb03b...) plus its
+             .dSYM bundle (DWARF 72,056,844 bytes). LC_UUID
+             BA5E67B1-0116-3FC2-8205-3117A0B2A25B, verified equal on the
+             shipped file, the unstripped twin and the dSYM at adoption.
+  osx-x64    the 9,763,408-byte unstripped dylib (sha256 8d288c86...) plus its
+             .dSYM bundle (DWARF 73,062,189 bytes), from the CROSS route.
+             LC_UUID 57152F66-CB63-34A4-BE4C-129C94120BB4, verified equal on the
+             shipped file, the unstripped twin and the dSYM at adoption.
+
+  2026-11-30 - BOTH macOS TWINS REPLACED (llama.cpp b12891, with libmtmd). The
+             osx-x64 and osx-arm64 entries further down describe the b10221
+             twins of 2026-09-15, which were REPLACED, not kept, under the rule
+             below. Now stored, both from the Apple Silicon Mac mini's output/
+             tree:
+  osx-arm64  the 14,653,416-byte unstripped dylib (sha256 8d805637...) plus its
+             .dSYM bundle (DWARF 72,055,752 bytes). LC_UUID
+             120C9515-49F5-3533-A0B7-1FBF33AF91AD, verified equal on the
+             shipped file, the unstripped twin and the dSYM at adoption.
+  osx-x64    the 9,763,280-byte unstripped dylib (sha256 95cf5376...) plus its
+             .dSYM bundle (DWARF 73,061,015 bytes), from the CROSS route
+             (built on Apple Silicon, verified under Rosetta 2). LC_UUID
+             BA26D270-C6E1-336B-8866-5E036A26D244, verified equal on the
+             shipped file, the unstripped twin and the dSYM at adoption.
+             The five Linux and Windows twins below are still the b10221 ones,
+             matching the b10221 natives still in the package; they are
+             replaced when those RIDs are rebuilt at b12891.
+
+  osx-x64    (b10221, replaced 2026-11-30) stored 2026-09-15 from the Intel Mac mini's output/ tree - the
              5,195,632-byte unstripped dylib plus its 57 MB .dSYM bundle, from
              the REBUILD at the 13.3 floor (the 11.0-floor twin, LC_UUID
              5830F46C-EFA7-3F60-840C-45833A3F0831, was replaced, not kept).
@@ -93,7 +124,7 @@ STORED SO FAR
              ELF, sha256 2ff7bf71.... Build-id
              a85df2912e3d3a1c44d86cdb550fb6b38348eb8e, verified equal on the
              shipped file at adoption and after the xz round trip.
-  osx-arm64  stored 2026-09-15 from the Apple Silicon Mac mini's output/ tree -
+  osx-arm64  (b10221, replaced 2026-11-30) stored 2026-09-15 from the Apple Silicon Mac mini's output/ tree -
              the 5,524,600-byte unstripped dylib plus its 57 MB .dSYM bundle.
              LC_UUID 88DBABCC-377F-3BBB-A943-F3E67AD56808, verified equal on
              the shipped file, the unstripped twin and the dSYM at adoption.
@@ -127,4 +158,11 @@ larger still). Seven RIDs put on the order of 150-200 MB into git history
 (the Linux twins counted compressed). Jeremy accepted that on 2026-09-15 for
 the crash-triage value; the compression rule above is what keeps every single
 file under GitHub's 100 MB limit.
+
+At b12891 (2026-11-30) the macOS twins grew with libmtmd: the shipped dylibs
+are 12.6 MB (arm64) and 7.8 MB (x64), and each dSYM's DWARF file is 72-73 MB -
+still under the 100 MB limit, but over the 50 MB size at which GitHub prints a
+warning on push. Expect that warning; it is not an error. The Linux twins will
+grow the same way when they are rebuilt - check the compressed size against the
+limit then.
 ================================================================================

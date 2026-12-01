@@ -26,4 +26,10 @@ internal enum LlamaVocabType : int
 
     /// <summary>The PLaMo-2 tokenizer: Aho-Corasick with dynamic programming.</summary>
     Plamo2 = 6,
+
+    /// <summary>A dummy tokenizer for upstream's tests: a rolling hash of fixed-size chunks.</summary>
+    Test = 7,
+
+    /// <summary>The PLaMo-3 tokenizer: pre-segmentation and dynamic programming.</summary>
+    Plamo3 = 8,
 }

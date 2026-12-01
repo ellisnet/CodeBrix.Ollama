@@ -6,6 +6,9 @@ namespace CodeBrix.Ollama.ModelRunner; //was previously: ggml-org/llama.cpp incl
 /// </summary>
 internal enum LlamaLoadMode : int
 {
+    /// <summary>Let the engine choose from what the devices can do.</summary>
+    Auto = -1,
+
     /// <summary>Read the file normally.</summary>
     None = 0,
 

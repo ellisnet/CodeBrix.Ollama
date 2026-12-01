@@ -1,0 +1,4 @@
+# WAV files the examples write (examples/*.json name ../output/...). Anchored to this folder: git on
+# macOS and Windows matches ignore rules without regard to case, so an unanchored "output/" would also
+# ignore src/SpeechModelTester/Output/, which is source code.
+/output/

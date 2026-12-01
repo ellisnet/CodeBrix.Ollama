@@ -1,0 +1,15 @@
+// VoxCPM2 (openbmb/VoxCPM2, with its audio VAE).
+// Run from anywhere:  SpeechModelTester samples/SpeechModelTester/examples/voxcpm2.json
+// "allowDownload" is false so that running this never starts a 5.0 GB download by surprise;
+// set it to true for the first run on a machine (the one-time setup then exports it to ONNX at int8, about
+// 3.3 GB more). "wavFormat" is left out, so it is pcm16. VoxCPM2 runs about twenty times slower than real
+// time: keep the text to a sentence or two.
+{
+  "model": "voxcpm2",
+  "text": "Welcome to the test. This sentence should sound natural and calm.",
+  "voice": "An elderly British woman with a soft, slightly husky voice, speaking slowly and kindly.",
+  "allowDownload": false,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/voxcpm2-test.wav",
+  "seed": 1234
+}

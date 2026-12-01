@@ -1,0 +1,18 @@
+// Maya1, live run (d): exactly maya1-pcm16.json with "allowDownload": false, for a machine whose store
+// already holds everything. It must not touch the network and must skip the one-time setup; with the same
+// seed it writes the same samples as maya1-pcm16.json. Run from anywhere:
+//   SpeechModelTester samples/SpeechModelTester/examples/maya1-offline.json
+{
+  "model": "maya1",
+  "text": "Hello! This is Maya speaking from the CodeBrix speech model tester. <laugh> I hope this sounds as good to you as it does to me.",
+  "voice": "A warm, friendly female voice in her late twenties with an American accent, normal pitch, clear articulation and a relaxed, conversational pace.",
+  "allowDownload": false,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/maya1-offline-pcm16.wav",
+  "wavFormat": "pcm16",
+  "seed": 1234,
+  "generation": {
+    "temperature": 0.4,
+    "top_p": 0.9
+  }
+}

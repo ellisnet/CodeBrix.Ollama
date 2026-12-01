@@ -5,7 +5,9 @@
 #
 #   RUN AND VERIFIED 2026-09-15 on an Intel Mac mini (macOS 15.8, Apple clang 17, cmake 4.4.3,
 #   ninja 1.13.2) - the NATIVE route. See README.txt, "WHAT HAS AND HAS NOT BEEN VERIFIED".
-#   The CROSS route (building this slice on an Apple Silicon Mac) has NOT been run yet.
+#   The CROSS route (building this slice on an Apple Silicon Mac) was first run on 2026-11-30, at
+#   llama.cpp b12891 on the M2 Pro Mac mini, and passed the whole gate under Rosetta 2 unchanged.
+#   Run again by that route on 2026-12-01 with ../patches/001 and 002 applied: passed, 32 s; adopted.
 #
 # USAGE
 #     cd llama-native-tools/macos

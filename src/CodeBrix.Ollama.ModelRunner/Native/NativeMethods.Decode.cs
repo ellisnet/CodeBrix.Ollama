@@ -7,6 +7,12 @@ namespace CodeBrix.Ollama.ModelRunner; //was previously: ggml-org/llama.cpp incl
 /// <summary>
 /// The native entry points that run a batch through the model and read the results back.
 /// </summary>
+/// <remarks>
+/// From llama.cpp b12891 the header marks <c>llama_encode</c> and <c>llama_decode</c> DEPRECATED in favour
+/// of <c>llama_process</c> over the opaque <c>llama_batch_ext</c>. They are still exported and still do the
+/// work (the gate requires every LLAMA_API function, deprecated or not), so the engine keeps calling them;
+/// moving to the extended batch API is a change of its own, not something the re-vendor forced.
+/// </remarks>
 internal static unsafe partial class NativeMethods
 {
     /// <summary>Runs a batch through the encoder without touching the key/value memory; zero means success.</summary>

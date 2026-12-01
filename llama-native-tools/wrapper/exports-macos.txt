@@ -1,7 +1,11 @@
 # exports-macos.txt - the symbols libcodebrix_llama.dylib exports (ld64 -exported_symbols_list).
 # Mach-O prefixes C symbols with an underscore. Wildcards are ld64 glob patterns.
 # Everything not matched here is hidden: upstream's internal C++ symbols never leave the library.
+# _mtmd_* is libmtmd's C API (mtmd.h and mtmd-helper.h, whose functions are all mtmd_* or
+# mtmd_helper_*); its one C++ entry point, mtmd_get_memory_usage, is name-mangled and so is not
+# matched - correctly, since it is not part of the C API.
 _llama_*
 _ggml_*
 _gguf_*
+_mtmd_*
 _codebrix_llama_*

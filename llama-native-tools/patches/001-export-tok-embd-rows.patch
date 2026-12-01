@@ -1,0 +1,56 @@
+001-export-tok-embd-rows.patch - give llama_model_get_tok_embd() and
+llama_model_get_tok_embd_rows() C linkage, so the library exports them
+================================================================================
+WHAT IT FIXES
+  src/llama-ext.h declares both functions LLAMA_API, but the header is C++ and
+  has no extern "C", so their symbols are C++-mangled
+  (__Z29llama_model_get_tok_embd_rowsPK11llama_modelPKijPf on macOS). The
+  wrapper's export lists take C names only (llama_* / ggml_* / gguf_* / mtmd_*,
+  and on Windows the .def generated from the archives' C-linkage names), so
+  neither function left the library and nothing outside it could call them.
+
+  CodeBrix.Ollama.ModelRunner's Qwen3-TTS driver builds the talker's prompt and
+  per-frame rows itself - the reference VoiceDesign layout, which upstream's
+  helper cannot build (no instruct block, no "auto" language) - and every row
+  is a sum of rows of the backbone's token_embd. llama_model_get_tok_embd_rows()
+  returns exactly the rows asked for, dequantized to F32, without the 1.27 GB
+  F32 copy of the whole table that mtmd-helper's Qwen3-TTS pipeline makes.
+
+  The change is linkage only: same names, same signatures, same definitions in
+  src/llama-model.cpp (which includes this header first, so the definitions
+  take the C linkage of the declarations). Every caller in the tree
+  (tools/mtmd/mtmd-helper-gen.cpp, mtmd-helper.cpp) includes the same header.
+
+PLATFORMS   all seven RIDs (the build scripts apply every patch). On Windows the
+            .def generator picks the two names up from the llama archive by
+            itself - they are now C-linkage llama_* symbols.
+UPSTREAM    none filed. llama-ext.h is upstream's "staging header for new
+            llama.cpp API"; a function moved from it into include/llama.h would
+            make this patch unnecessary.
+DROP WHEN   the vendored snapshot exports both functions with C linkage (moved
+            into include/llama.h or given extern "C" upstream). Check with
+            nm -gU libcodebrix_llama.dylib | grep tok_embd.
+ADDED       2026-12-01, for the Qwen3-TTS VoiceDesign driver (llama.cpp b12891).
+================================================================================
+--- a/src/llama-ext.h
++++ b/src/llama-ext.h
+@@ -150,6 +150,10 @@
+ // model/context data extraction
+ //
+ 
++// C linkage, so that a library exporting the llama_* C API exports these two under their plain names
++// (callers that build the rows of an embedding-input model themselves, e.g. Qwen3-TTS from a binding)
++extern "C" {
++
+ // retrieves the whole token embedding matrix in F32 format (n_embd * n_vocab)
+ // returns total number of elements or 0 on error
+ // if out is nullptr, returns the number of tokens without writing to out
+@@ -160,6 +164,8 @@
+ // returns the number of elements written or 0 on error
+ LLAMA_API uint32_t llama_model_get_tok_embd_rows(const struct llama_model * model, const llama_token * tokens, uint32_t n_tokens, float * out);
+ 
++} // extern "C"
++
+ // realtime models: number of tokens the output lags behind the audio input, used by mtmd; 0 if not applicable
+ LLAMA_API uint32_t llama_model_n_tokens_delay(const struct llama_model * model);
+ 

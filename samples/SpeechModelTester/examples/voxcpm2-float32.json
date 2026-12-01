@@ -1,0 +1,13 @@
+// VoxCPM2, live run (g): the same text, voice and seed as voxcpm2-pcm16.json, written as 32-bit float, so that
+// the two files can be compared sample by sample. Run from anywhere:
+//   SpeechModelTester samples/SpeechModelTester/examples/voxcpm2-float32.json
+{
+  "model": "voxcpm2",
+  "text": "Hello! This is VoxCPM speaking from the CodeBrix speech model tester.",
+  "voice": "A young woman with a gentle, sweet and cheerful voice",
+  "allowDownload": true,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/voxcpm2-float32.wav",
+  "wavFormat": "float32",
+  "seed": 1234
+}

@@ -253,6 +253,27 @@ function Get-RequiredSymbolsFromHeader {
     return ($names | Sort-Object -Unique)
 }
 
+# ---------------------------------------------------------------------------------------------
+# The same for libmtmd's two public headers (copied beside the build as mtmd-source-header.h and
+# mtmd-helper-source-header.h): every MTMD_API function. Only the extern "C" part is read - the
+# lines before the first `} // extern "C"` - because each header ends with C++ declarations, one
+# of them MTMD_API (mtmd_get_memory_usage), whose name is mangled and rightly not exported. Same
+# rule as macos/build-common.sh and linux/container-build.sh. (From 2026-11-30; NOT YET RUN ON
+# WINDOWS.)
+# ---------------------------------------------------------------------------------------------
+function Get-RequiredMtmdSymbolsFromHeader {
+    param([Parameter(Mandatory)][string] $HeaderPath)
+
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($line in Get-Content -LiteralPath $HeaderPath) {
+        if ($line -match '^}\s*//\s*extern "C"') { break }
+        if ($line -notmatch '^\s*//') { $lines.Add($line) }
+    }
+    $joined = $lines -join ' '
+    $names = [regex]::Matches($joined, 'MTMD_API[^;(]*\b(mtmd_[a-z0-9_]+)\s*\(') | ForEach-Object { $_.Groups[1].Value }
+    return ($names | Sort-Object -Unique)
+}
+
 $script:ExtraRequiredSymbols = @(
     'ggml_backend_dev_count', 'ggml_backend_dev_get', 'ggml_backend_dev_name',
     'ggml_backend_dev_description', 'ggml_backend_dev_type', 'ggml_backend_dev_memory',
@@ -321,20 +342,23 @@ function Test-CodebrixLlamaBinary {
     if ($exports.Count -eq 0) {
         Add-GateFail 'no exports could be parsed from dumpbin /exports - either the DLL exports nothing or the output format changed; run dumpbin /exports on it by hand'
     }
-    $required = @(Get-RequiredSymbolsFromHeader (Join-Path $BuildDir 'llama-source-header.h')) + $script:ExtraRequiredSymbols
+    $required = @(Get-RequiredSymbolsFromHeader (Join-Path $BuildDir 'llama-source-header.h')) +
+                @(Get-RequiredMtmdSymbolsFromHeader (Join-Path $BuildDir 'mtmd-source-header.h')) +
+                @(Get-RequiredMtmdSymbolsFromHeader (Join-Path $BuildDir 'mtmd-helper-source-header.h')) +
+                $script:ExtraRequiredSymbols
     $missing = @($required | Where-Object { $exports -notcontains $_ })
     if ($missing.Count -gt 0) {
         Add-GateFail "missing exports: $($missing -join ' ')"
     }
     else {
-        Add-GatePass "all $($required.Count) required symbols exported"
+        Add-GatePass "all $($required.Count) required symbols exported ($(@($required | Where-Object { $_ -like 'mtmd_*' }).Count) of them libmtmd's)"
     }
-    $foreign = @($exports | Where-Object { $_ -notmatch '^(llama_|ggml_|gguf_|codebrix_llama_)' })
+    $foreign = @($exports | Where-Object { $_ -notmatch '^(llama_|ggml_|gguf_|mtmd_|codebrix_llama_)' })
     if ($foreign.Count -gt 0) {
-        Add-GateFail "exports outside the llama_/ggml_/gguf_/codebrix_llama_ surface: $(($foreign | Select-Object -First 5) -join ' ') ..."
+        Add-GateFail "exports outside the llama_/ggml_/gguf_/mtmd_/codebrix_llama_ surface: $(($foreign | Select-Object -First 5) -join ' ') ..."
     }
     else {
-        Add-GatePass "export surface is exactly llama_* / ggml_* / gguf_* / codebrix_llama_* ($($exports.Count) symbols)"
+        Add-GatePass "export surface is exactly llama_* / ggml_* / gguf_* / mtmd_* / codebrix_llama_* ($($exports.Count) symbols)"
     }
 
     # --- dependents ---------------------------------------------------------------------------

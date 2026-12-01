@@ -11,20 +11,51 @@ without which "rebuild it and see if it matches" is not a question that can even
 be asked. Every time a binary is adopted into the package's runtimes/ tree, its
 section here is updated from that build's output/<rid>/BUILD-INFO.txt.
 
+********************************************************************************
+*** 2026-11-30: THE PACKAGE HOLDS NATIVES FROM TWO DIFFERENT llama.cpp COMMITS.
+***   osx-arm64, osx-x64                  b12891 (ce94c097), with libmtmd and
+***                                       patches 001 + 002 (2026-12-01) - CURRENT
+***   linux-x64, linux-arm64, linux-riscv64,
+***   win-x64, win-arm64                  b10221 (815a2a59) - OUT OF STEP
+*** The managed binding describes b12891 and its loader refuses any native whose
+*** build record does not name ce94c097, so ModelRunner cannot load its native
+*** on the five out-of-step RIDs. NO ModelRunner PACKAGE MAY BE PUBLISHED UNTIL
+*** THOSE FIVE ARE REBUILT FROM THE b12891 SNAPSHOT, GATED, ADOPTED AND RECORDED
+*** HERE. Remove this banner when they are.
+********************************************************************************
+
 Common to every entry below
 --------------------------------------------------------------------------------
-  Source          : llama-native-tools/llama.cpp/ - vendored upstream subset
-                    (CMakeLists.txt, LICENSE, cmake/, ggml/, src/, include/)
-  llama.cpp       : tag b10221, commit 815a2a5915f22ce6a760c676389c5dfe8535c08f
-                    (2026-08-01), ggml 0.18.0
+  Source          : llama-native-tools/llama.cpp/ - vendored upstream subset.
+                    At b12891: CMakeLists.txt, LICENSE, cmake/, ggml/, src/,
+                    include/, vendor/ (less cpp-httplib) and tools/mtmd/ (less
+                    its CLI programs, test media, tests and Python). At b10221:
+                    the first six only.
+  llama.cpp       : DEPENDS ON THE ENTRY - read each one's "Source" line.
+                    b12891 = commit ce94c097bc2e6d8023728ce9f85de8247264d8b7
+                    (2026-12-01 UTC), llama 1.1.0-dev, ggml 1.1.1 - the two
+                    macOS entries. b10221 = commit
+                    815a2a5915f22ce6a760c676389c5dfe8535c08f (2026-08-01),
+                    ggml 0.18.0 - the five Linux and Windows entries.
   Licence         : MIT (llama.cpp/LICENSE, shipped as LICENSE-LlamaCpp.txt beside
-                    every binary; see ../THIRD-PARTY-NOTICES.txt)
-  Patches applied : NONE. The vendored source is unmodified upstream.
+                    every binary - the file is identical at both commits; see
+                    ../THIRD-PARTY-NOTICES.txt, which at 2026-11-30 still
+                    describes the b10221 snapshot)
+  Patches applied : DEPENDS ON THE ENTRY. The two macOS entries (from
+                    2026-12-01): patches/001-export-tok-embd-rows.patch and
+                    patches/002-qwen3tts-subtalker-temperature.patch, applied
+                    by the build to a scratch copy (patches/README.txt). Every
+                    other entry: none. The vendored source itself is
+                    unmodified upstream either way.
   Wrapper         : llama-native-tools/wrapper/CMakeLists.txt - static archives
                     linked whole-archive into ONE shared library named
                     codebrix_llama; exports restricted to llama_* / ggml_* /
-                    gguf_* / codebrix_llama_*; Release with debug info, then
-                    stripped for shipping
+                    gguf_* / codebrix_llama_* (plus mtmd_* at b12891);
+                    Release with debug info, then stripped for shipping. At
+                    b12891 the wrapper also FORCES LLAMA_BUILD_MTMD=ON (libmtmd
+                    is built and folded in whole-archive), MTMD_VIDEO=OFF (no
+                    ffmpeg-spawning video helper) and GGML_OPENMP_FETCH=OFF
+                    (no OpenMP download) - none of them is a pins.env change
   cmake options   : -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
                     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DGGML_NATIVE=OFF
                     -DGGML_OPENMP=OFF -DGGML_CPU_KLEIDIAI=OFF -DGGML_BACKEND_DL=OFF
@@ -41,12 +72,19 @@ Common to every entry below
                     reference was established on the osx-x64 CPU path on
                     2026-09-15 (see test-vectors/README.txt), so for every OTHER
                     RID the conformance pass is a cross-architecture check
-                    against an AVX2-generated reference.
-  Gate            : architecture, all LLAMA_API exports (233) + extras (15),
-                    export surface exactly the four prefixes, system-only
+                    against an AVX2-generated reference. It was KEPT at the
+                    b12891 re-vendor; why the spreads moved is in
+                    test-vectors/README.txt.
+  Gate            : architecture, all LLAMA_API exports (233 at b10221, 240 at
+                    b12891) + at b12891 all MTMD_API exports of mtmd.h and
+                    mtmd-helper.h (120) + extras (15; 17 on macOS from
+                    2026-12-01, the two token-embedding getters patch 001
+                    exports), export surface exactly
+                    the four prefixes (five with mtmd_ at b12891), system-only
                     dependencies, platform floor (glibc / minos / static CRT),
-                    signature (macOS), dlopen smoke test (75 entry points +
-                    backend init + device enumeration), model regeneration
+                    signature (macOS), dlopen smoke test (75 entry points at
+                    b10221, 106 at b12891, 115 from 2026-12-01, + backend init + device enumeration,
+                    + mtmd_default_marker() at b12891), model regeneration
                     byte-identical to the committed asset, conformance. On
                     macOS, additionally at COMPILE time (from 2026-09-15):
                     -Werror=unguarded-availability-new, so no API newer than
@@ -55,161 +93,183 @@ Common to every entry below
 
 
 ================================================================================
-osx-x64                                                          BUILT + PASSED
+osx-x64                     BUILT + PASSED at b12891, PATCHED (CURRENT)
 ================================================================================
-Built            : 2026-09-16 04:07:48 UTC (2026-09-15 local) - the REBUILD at
-                   the 13.3 floor. It replaces the entry for the 11.0-floor build
-                   of 2026-09-16 00:05:52 UTC (sha256 b06df3a7..., LC_UUID
-                   5830F46C-EFA7-3F60-840C-45833A3F0831), which was adopted the
-                   same day and withdrawn when the osx-arm64 run (below) showed
-                   that it weak-imported Accelerate's cblas_sgemm$NEWLAPACK$ILP64
-                   (a 13.3+ symbol) and would have crashed at the first BLAS
-                   matmul on macOS 11.0-13.2. Everything that build established
-                   about the slice (reproducibility, the Metal NaN finding, the
-                   export surface) still holds and is kept below.
-Built by         : macos/build-osx-x64.sh (native route, Intel Mac)
-Build host       : Intel Mac mini (2018), i7-8700B, macOS 15.8 (x86_64),
-                   SDK 26.2
-Duration         : 60 s (warm ccache; the first build of the day was about
-                   4 minutes cold)
-Network          : not used - the vendored source, the conformance model and
-                   the expected logits are all files in this repository
-Compiler         : Apple clang version 17.0.0 (clang-1700.6.4.2)
-cmake / ninja    : 4.4.3 / 1.13.2 (both equal to the pins)
+Source           : llama.cpp tag b12891, commit
+                   ce94c097bc2e6d8023728ce9f85de8247264d8b7, llama 1.1.0-dev,
+                   ggml 1.1.1, WITH libmtmd (tools/mtmd) - llama.cpp/UPSTREAM.txt
+Built            : 2026-12-01 08:04:05 UTC (2026-12-01 00:04 local). It replaces
+                   the unpatched b12891 build of 2026-12-01 06:50:30 UTC (sha256
+                   50a1bb9f..., LC_UUID BA26D270-C6E1-336B-8866-5E036A26D244),
+                   whose entry is kept, unchanged, under SUPERSEDED ENTRIES at
+                   the end of this file.
+Why rebuilt      : the Qwen3-TTS VoiceDesign driver in CodeBrix.Ollama.ModelRunner
+                   needs the two patches below (Jeremy's decision, 2026-11-30:
+                   "write it and keep rolling").
+Built by         : macos/build-osx-x64.sh - the CROSS route, on an Apple Silicon
+                   Mac (CMAKE_OSX_ARCHITECTURES=x86_64). Script unchanged apart
+                   from the gate's two new extra symbols (below).
+Build host       : Apple Silicon Mac mini, M2 Pro (10 cores), macOS 27.2.1
+                   (arm64). NOT an Intel Mac: the executing gate checks ran
+                   under Rosetta 2.
+Duration         : 32 s cold (no ccache)
+Network          : not used
+Compiler         : Apple clang version 21.0.0 (clang-2100.4.1.1)
+cmake / ninja    : 4.4.5 / 1.13.2
 arch options     : -DGGML_METAL=OFF -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple
+                   (plus -DCMAKE_OSX_ARCHITECTURES=x86_64 for the cross route)
 CPU baseline     : x86-64 with AVX2, FMA, F16C, BMI2 (no AVX-512)
-GPU backend      : none. Metal OFF - a CPU-only slice by decision (Jeremy,
-                   2026-09-15), and necessarily so: at this commit ggml-metal
-                   returned NaN for every logit on the Intel UHD 630 (verified
-                   with a separate Metal-enabled trial build the same day).
-Deployment target: 13.3 (checked by the gate, not merely requested; and PROVEN
-                   at compile time by -Werror=unguarded-availability-new - zero
-                   warnings in the build log). `nm -m` on the shipped file shows
-                   NO weak imports at all: cblas_sgemm$NEWLAPACK$ILP64 is a
-                   normal Accelerate import, as it must be at 13.3.
+GPU backend      : none (Metal OFF, by decision)
+libmtmd          : built and folded in, as in the superseded entry
+Deployment target: 13.3 (checked by the gate; zero availability warnings).
+                   `nm -m` on the shipped file: NO weak imports.
+Patches applied  : 001-export-tok-embd-rows.patch (src/llama-ext.h: C linkage
+                   for llama_model_get_tok_embd / _rows, so the llama_* export
+                   list carries them), 002-qwen3tts-subtalker-temperature.patch
+                   (tools/mtmd: the Qwen3-TTS code predictor applies
+                   mtmd_gen_inp::temp). Both applied with patch -p1 --forward
+                   --batch by the script, as BUILD-INFO.txt records.
 
 File             : libcodebrix_llama.dylib   install name @rpath/libcodebrix_llama.dylib
-Size (stripped)  : 4,198,752 bytes (as shipped, signed; measured after codesign)
-Size (unstripped): 5,195,632 bytes
-SHA256           : 03af0e77f6cb2fb6207d53688c796baf0d8bd9d237c7264a6e55a5bd8c5a4b76
-                   *** REPRODUCIBLE EXCEPT FOR LC_UUID - see Reproducibility below.
-                   A rebuild legitimately produces a different sha256. ***
-SHA256 unstripped: 558ce454a4289ddb76b6e3e7e81a81d988e7faa7fca3364ecd0d34bd3467eb56
-LC_UUID          : E98A82F7-4F50-3E3E-955F-96CC1242669A (NOT stable across builds;
-                   the stored unstripped twin and dSYM carry this one - verified
-                   equal on all three with dwarfdump --uuid at adoption)
-Debug symbols    : libcodebrix_llama.dylib.dSYM, 57 MB, stored under unstripped/osx-x64/
+Size (stripped)  : 7,811,008 bytes (as shipped, signed)
+Size (unstripped): 9,763,408 bytes
+SHA256           : 03dd89e09874ad3bbb7635859eea575274670afe6a2555dc991691f26ca42035
+                   *** Expected to be reproducible except for LC_UUID; not
+                   measured over repeated runs. ***
+SHA256 unstripped: 8d288c86b30a70b39bc58f1ef357f1a4fe68997f28832c8428c6e191798ee981
+LC_UUID          : 57152F66-CB63-34A4-BE4C-129C94120BB4 (NOT stable across
+                   builds; verified equal on the shipped file, the stored
+                   unstripped twin and the dSYM with dwarfdump --uuid at adoption)
+Debug symbols    : libcodebrix_llama.dylib.dSYM (DWARF file 73,062,189 bytes),
+                   stored under unstripped/osx-x64/. No duplicate-object warning.
 Dependencies     : /usr/lib/libSystem.B.dylib
                    /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
                    /usr/lib/libc++.1.dylib
 Weak imports     : none
-Signature        : ad-hoc (codesign --sign -), applied after strip and
-                   install_name_tool; re-verified after the copy into runtimes/
-Exports          : 1,159 symbols, all llama_* / ggml_* / gguf_* / codebrix_llama_*;
-                   all 233 LLAMA_API functions present
-Reproducibility  : established on the 11.0-floor build of the same day - four
-                   consecutive from-scratch runs (two with ZERO_AR_DATE=1, which
-                   changed nothing). Consecutive UNSTRIPPED builds differ in 18
-                   bytes (the 16-byte LC_UUID and 2 bytes in the symbol-table
-                   region); the STRIPPED, signed files differ in 112 bytes (UUID
-                   + the signature covering it). All code and data identical;
-                   every run passed the whole gate. Cause and reasoning:
-                   macos/README.txt, "WHAT HAS AND HAS NOT BEEN VERIFIED", item
-                   1. Compare size, exports and gate result, not the hash. Not
-                   re-measured over repeated runs at the 13.3 floor.
-Gate             : architecture ok, 248/248 required exports, export surface
-                   exact, install name ok, system-only dependencies, minos 13.3
-                   ok, signature ok, smoke test passed (75/75 entry points,
-                   2 devices: BLAS/Accelerate + CPU, system info "AVX = 1 |
-                   AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 |
-                   ACCELERATE = 1 | REPACK = 1"), model regeneration
-                   byte-identical, conformance CPU: 12 positions, 64 logits
-                   each, max |diff| 4.98e-08, PASSED (identical spread to the
-                   11.0-floor build: the floor changes which symbols are
-                   imported, not the arithmetic)
+Signature        : ad-hoc (codesign --sign -); re-verified (codesign -v) after
+                   the copy into runtimes/
+Exports          : 1,317 symbols (the unpatched build's 1,315 plus
+                   llama_model_get_tok_embd and llama_model_get_tok_embd_rows),
+                   all llama_* / ggml_* / gguf_* / mtmd_* / codebrix_llama_*;
+                   all 240 LLAMA_API and all 120 MTMD_API functions present
+                   (377/377 required incl. the 17 extras); exactly 120 mtmd_*
+                   symbols. Every one of the 323 functions the managed binding
+                   declares is exported.
+Gate             : architecture ok (x86_64), 377/377 required exports, export
+                   surface exact, install name ok, system-only dependencies,
+                   minos 13.3 ok, signature ok, smoke test passed UNDER ROSETTA 2
+                   (115/115 entry points, 2 devices: BLAS + CPU, system info as
+                   before, mtmd_default_marker() = "<__media__>"), model
+                   regeneration byte-identical, conformance CPU: 12 positions,
+                   64 logits each, max |diff| 1.16e-04, PASSED - the same as the
+                   unpatched build (neither patch touches the text path).
+Build noise      : the same four -Wdeprecated-declarations warnings in our
+                   conformance-check.c; nothing else.
+Not verified     : execution on Intel hardware (Rosetta 2 only), and the managed
+                   tests against THIS file (no x64 .NET runtime on the build
+                   machine; the managed tests ran against osx-arm64).
 Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/osx-x64/native/ : YES,
-                   2026-09-15, with llama.cpp's LICENSE beside it as
-                   LICENSE-LlamaCpp.txt. Unstripped twin + dSYM stored under
-                   unstripped/osx-x64/ (SHA256SUMS regenerated) in the same
-                   commit, replacing the 11.0-floor twin.
+                   2026-12-01, LICENSE-LlamaCpp.txt unchanged beside it.
+                   Unstripped twin + dSYM replaced under unstripped/osx-x64/
+                   (SHA256SUMS regenerated) in the same change;
+                   src/CodeBrix.Ollama.ModelRunner/Native/SHA256SUMS regenerated,
+                   its line equal to the SHA256 above.
 
 
 ================================================================================
-osx-arm64                                                          BUILT + PASSED
+osx-arm64                   BUILT + PASSED at b12891, PATCHED (CURRENT)
 ================================================================================
-Built            : 2026-09-16 03:51:11 UTC (2026-09-15 local)
-Built by         : macos/build-osx-arm64.sh (native build, Apple Silicon Mac)
-Build host       : Apple Silicon Mac mini, M2 Pro (10 cores), macOS 27.0 (arm64),
-                   Xcode 27.0
-Duration         : 30 s cold (this run); 44 s on the first run the same day
-Network          : not used - the vendored source, the conformance model and
-                   the expected logits are all files in this repository
-Compiler         : Apple clang version 21.0.0 (clang-2100.3.34.2)
-cmake / ninja    : 4.4.3 / 1.13.2 (both equal to the pins)
+Source           : llama.cpp tag b12891, commit
+                   ce94c097bc2e6d8023728ce9f85de8247264d8b7, llama 1.1.0-dev,
+                   ggml 1.1.1, WITH libmtmd (tools/mtmd) - llama.cpp/UPSTREAM.txt
+Built            : 2026-12-01 08:02:52 UTC (2026-12-01 00:02 local). It replaces
+                   the unpatched b12891 build of 2026-12-01 06:46:58 UTC (sha256
+                   61ab9a75..., LC_UUID 120C9515-49F5-3533-A0B7-1FBF33AF91AD),
+                   whose entry is kept, unchanged, under SUPERSEDED ENTRIES at
+                   the end of this file.
+Why rebuilt      : as osx-x64 above.
+Built by         : macos/build-osx-arm64.sh (native build, Apple Silicon Mac).
+                   Script unchanged apart from the gate's two new extra symbols.
+Build host       : Apple Silicon Mac mini, M2 Pro (10 cores), macOS 27.2.1 (arm64)
+Duration         : 38 s cold, including the gate's first-load Metal shader
+                   compile
+Network          : not used
+Compiler         : Apple clang version 21.0.0 (clang-2100.4.1.1)
+cmake / ninja    : 4.4.5 / 1.13.2
 arch options     : -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_METAL=ON
                    -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple
 CPU baseline     : armv8.2-a + dotprod + fp16
-GPU backend      : Metal, shader library embedded in the dylib (no .metallib
-                   ships beside it; compiled at first load - 9 s on the M2 Pro
-                   the first time, 0.03 s afterwards from macOS's shader
-                   cache). Verified by the gate's Metal conformance pass.
-Deployment target: 13.3 (checked by the gate, not merely requested; and PROVEN
-                   at compile time by -Werror=unguarded-availability-new - zero
-                   warnings). This is the run that raised the floor from 11.0:
-                   the first run, at 11.0, passed every gate check but its build
-                   log showed cblas_sgemm$NEWLAPACK$ILP64 (13.3+) and
-                   -[MTLSharedEvent waitUntilSignaledValue:timeoutMS:] (12.0+)
-                   called unguarded, i.e. weak-imported. That run was NOT
-                   adopted. Reasoning: macos/README.txt, THE MINIMUM macOS
-                   VERSION; the pin: linux/pins.env MACOS_MIN_VERSION.
+GPU backend      : Metal, shader library embedded in the dylib
+libmtmd          : built and folded in, as in the superseded entry
+Deployment target: 13.3 (checked by the gate; zero availability warnings)
+Patches applied  : 001-export-tok-embd-rows.patch, 002-qwen3tts-subtalker-
+                   temperature.patch (see osx-x64 above)
 
 File             : libcodebrix_llama.dylib   install name @rpath/libcodebrix_llama.dylib
-Size (stripped)  : 4,307,696 bytes (as shipped, signed)
-Size (unstripped): 5,524,600 bytes
-SHA256           : 65339b09a95f795b075b6e9ea61d2b38fc82b9753a4efd17863e5974c8ac47c4
-                   *** Expected to be reproducible except for LC_UUID, as osx-x64
-                   is; not yet measured over repeated runs on this slice. ***
-SHA256 unstripped: 2a59d2717dca40aa9ad52eee19fa7d35278f9fe8bb99111882dc807c8e77e455
-LC_UUID          : 88DBABCC-377F-3BBB-A943-F3E67AD56808 (NOT stable across builds;
-                   the stored unstripped twin and dSYM carry this one)
-Debug symbols    : libcodebrix_llama.dylib.dSYM, 57 MB, stored under unstripped/osx-arm64/
-Dependencies     : /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
-                   /usr/lib/libSystem.B.dylib
-                   /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
-                   /System/Library/Frameworks/Metal.framework/Versions/A/Metal
-                   /System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit
-                   /usr/lib/libc++.1.dylib
-                   /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
-                   /usr/lib/libobjc.A.dylib
-Weak imports     : only _OBJC_CLASS_$_MTLResidencySetDescriptor (macOS 15 feature,
-                   guarded by @available in ggml-metal) and libSystem's
-                   __availability_version_check - both correct
-Signature        : ad-hoc (codesign --sign -), applied after strip and
-                   install_name_tool; re-verified after the copy into runtimes/
-Exports          : 1,392 symbols, all llama_* / ggml_* / gguf_* / codebrix_llama_*;
-                   all 233 LLAMA_API functions present
-Gate             : architecture ok, 248/248 required exports, export surface
-                   exact, install name ok, system-only dependencies (Metal
-                   list), minos 13.3 ok, signature ok, smoke test passed (75/75
-                   entry points, 3 devices: MTL0 Apple M2 Pro + BLAS/Accelerate
-                   + CPU, system info "MTL : EMBED_LIBRARY = 1 | CPU : NEON = 1
-                   | ARM_FMA = 1 | FP16_VA = 1 | DOTPROD = 1 | LLAMAFILE = 1 |
-                   ACCELERATE = 1 | REPACK = 1"), model regeneration
-                   byte-identical, conformance CPU: 12 positions, 64 logits
-                   each, max |diff| 1.43e-04, PASSED; conformance Metal (all
-                   layers offloaded): max |diff| 1.14e-04, PASSED. Both spreads
-                   are the expected cross-architecture rounding against the
-                   AVX2-generated reference (the x64 CPU path's 4.98e-08 was
-                   AVX2 checking AVX2); argmax exact at every position.
+Size (stripped)  : 12,561,840 bytes (as shipped, signed)
+Size (unstripped): 14,653,560 bytes
+SHA256           : 1edaf4e3906ac7fe6d4bde12e140860ffbdb00d6c44c77835888c59f3db229d6
+                   *** Expected to be reproducible except for LC_UUID; not
+                   measured over repeated runs. ***
+SHA256 unstripped: f13cb03b940bedffb0688a310af8bdbad3a54c90a8b59a1be1fcff07694e719a
+LC_UUID          : BA5E67B1-0116-3FC2-8205-3117A0B2A25B (NOT stable across
+                   builds; verified equal on the shipped file, the stored
+                   unstripped twin and the dSYM with dwarfdump --uuid at adoption)
+Debug symbols    : libcodebrix_llama.dylib.dSYM (DWARF file 72,056,844 bytes),
+                   stored under unstripped/osx-arm64/
+Dependencies     : the same eight as the unpatched build (Accelerate, libSystem,
+                   Foundation, Metal, MetalKit, libc++, CoreFoundation, libobjc)
+Weak imports     : only _OBJC_CLASS_$_MTLResidencySetDescriptor (guarded by
+                   @available) and __availability_version_check, as before
+Signature        : ad-hoc (codesign --sign -); re-verified (codesign -v) after
+                   the copy into runtimes/
+Exports          : 1,691 symbols (the unpatched build's 1,689 plus the two
+                   token-embedding getters); all 240 LLAMA_API and all 120
+                   MTMD_API functions present (377/377 required incl. the 17
+                   extras); exactly 120 mtmd_* symbols. Every one of the 323
+                   functions the managed binding declares is exported.
+Gate             : architecture ok (arm64), 377/377 required exports, export
+                   surface exact, install name ok, system-only dependencies
+                   (Metal list), minos 13.3 ok, signature ok, smoke test passed
+                   (115/115 entry points, 3 devices: MTL0 (Apple M2 Pro) + BLAS
+                   + CPU, mtmd_default_marker() = "<__media__>"), model
+                   regeneration byte-identical, conformance CPU: max |diff|
+                   1.16e-04, PASSED; conformance Metal (all layers offloaded):
+                   max |diff| 5.94e-04, PASSED - both identical to the unpatched
+                   build. Argmax exact at every position on both paths.
+Build noise      : the same four -Wdeprecated-declarations warnings in our
+                   conformance-check.c; nothing else.
+Managed tests    : run against THIS file on 2026-12-01 (ModelRunner test classes,
+                   one at a time): NativeMtmdTests 28/28 (every libmtmd and
+                   extended-batch structure's size and offsets against the C
+                   compiler, the defaults read back, the 21 entry points the
+                   driver binds, the projector loader's refusal of a non-projector,
+                   the token-embedding rows against the whole table),
+                   RunningModelRowsTests 3/3 (an embedding row decodes like its
+                   token), NativeLibraryHashesTests 8/8, NativeDefaultsTests 7/7,
+                   NativeLibraryLoaderTests 22/22, NativeConformanceTests 3/3,
+                   NativeGgufTests 5/5, NativeLogTests 5/5,
+                   RunningModelConformanceTests 21/21, TokenGenerationTests 12/12,
+                   the Qwen3-TTS driver classes and the gated live
+                   Qwen3TtsSpeechLiveTests 5/5 on the converted VoiceDesign and
+                   Base pairs - all passed.
 Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/osx-arm64/native/ : YES,
-                   2026-09-15, with llama.cpp's LICENSE beside it as
-                   LICENSE-LlamaCpp.txt. Unstripped twin + dSYM stored under
-                   unstripped/osx-arm64/ (SHA256SUMS extended) in the same commit.
+                   2026-12-01, LICENSE-LlamaCpp.txt unchanged beside it.
+                   Unstripped twin + dSYM replaced under unstripped/osx-arm64/
+                   (SHA256SUMS regenerated) in the same change; Native/SHA256SUMS
+                   regenerated, its line equal to the SHA256 above.
 
 
 ================================================================================
-win-x64                                                          BUILT + PASSED
+win-x64                      BUILT + PASSED at b10221 - OUT OF STEP, REBUILD
 ================================================================================
+  *** OUT OF STEP SINCE 2026-11-30. This binary is still built from llama.cpp b10221
+  (commit 815a2a59, no libmtmd). The managed binding now describes b12891 and its
+  loader REFUSES this file (the build record does not name ce94c097), so ModelRunner
+  cannot use it. A ModelRunner package MUST NOT be published until this RID is
+  rebuilt from the b12891 snapshot with the current scripts, gated, adopted and
+  recorded here in place of this entry. Everything below describes the b10221
+  build and stays true of it. ***
 Built            : 2026-09-16 06:25:25 UTC (2026-09-15 local) - the THIRD run
                    of the day; the first two are under First-run fixes below.
                    The first run built a working DLL (its smoke test, model
@@ -332,8 +392,15 @@ Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/win-x64/native/ : YES,
 
 
 ================================================================================
-win-arm64                 CROSS-BUILT, GATE INCOMPLETE, ADOPTED BY DECISION
+win-arm64   CROSS-BUILT at b10221, GATE INCOMPLETE - OUT OF STEP, REBUILD
 ================================================================================
+  *** OUT OF STEP SINCE 2026-11-30. This binary is still built from llama.cpp b10221
+  (commit 815a2a59, no libmtmd). The managed binding now describes b12891 and its
+  loader REFUSES this file (the build record does not name ce94c097), so ModelRunner
+  cannot use it. A ModelRunner package MUST NOT be published until this RID is
+  rebuilt from the b12891 snapshot with the current scripts, gated, adopted and
+  recorded here in place of this entry. Everything below describes the b10221
+  build and stays true of it. ***
   *** THIS BINARY HAS NEVER BEEN EXECUTED. Jeremy overruled the "no adoption
   without a complete gate" rule on 2026-09-15 and adopted the cross build as
   is, with the stated intention of rebuilding natively on an ARM64 machine if
@@ -426,8 +493,15 @@ Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/win-arm64/native/ : YES,
 
 
 ================================================================================
-linux-x64                                                        BUILT + PASSED
+linux-x64                    BUILT + PASSED at b10221 - OUT OF STEP, REBUILD
 ================================================================================
+  *** OUT OF STEP SINCE 2026-11-30. This binary is still built from llama.cpp b10221
+  (commit 815a2a59, no libmtmd). The managed binding now describes b12891 and its
+  loader REFUSES this file (the build record does not name ce94c097), so ModelRunner
+  cannot use it. A ModelRunner package MUST NOT be published until this RID is
+  rebuilt from the b12891 snapshot with the current scripts, gated, adopted and
+  recorded here in place of this entry. Everything below describes the b10221
+  build and stays true of it. ***
 Built            : 2026-09-16 05:07:04 UTC (2026-09-15 local)
 Built by         : linux/build.sh x64 -> container-build.sh (container route)
 Build host       : Dell Precision 7770, LMDE 7, x86_64 (native, no emulation),
@@ -503,8 +577,15 @@ Adopted into runtimes/linux-x64/native/ : YES, 2026-09-15, with
 
 
 ================================================================================
-linux-arm64                                                      BUILT + PASSED
+linux-arm64                  BUILT + PASSED at b10221 - OUT OF STEP, REBUILD
 ================================================================================
+  *** OUT OF STEP SINCE 2026-11-30. This binary is still built from llama.cpp b10221
+  (commit 815a2a59, no libmtmd). The managed binding now describes b12891 and its
+  loader REFUSES this file (the build record does not name ce94c097), so ModelRunner
+  cannot use it. A ModelRunner package MUST NOT be published until this RID is
+  rebuilt from the b12891 snapshot with the current scripts, gated, adopted and
+  recorded here in place of this entry. Everything below describes the b10221
+  build and stays true of it. ***
 Built            : 2026-09-16 05:12:46 UTC (2026-09-15 local)
 Built by         : linux/build.sh arm64 -> container-build.sh (container route)
 Build host       : the same x86_64 laptop (Dell Precision 7770, LMDE 7), under
@@ -571,8 +652,15 @@ Adopted into runtimes/linux-arm64/native/ : YES, 2026-09-15, with
 
 
 ================================================================================
-linux-riscv64                                                    BUILT + PASSED
+linux-riscv64                BUILT + PASSED at b10221 - OUT OF STEP, REBUILD
 ================================================================================
+  *** OUT OF STEP SINCE 2026-11-30. This binary is still built from llama.cpp b10221
+  (commit 815a2a59, no libmtmd). The managed binding now describes b12891 and its
+  loader REFUSES this file (the build record does not name ce94c097), so ModelRunner
+  cannot use it. A ModelRunner package MUST NOT be published until this RID is
+  rebuilt from the b12891 snapshot with the current scripts, gated, adopted and
+  recorded here in place of this entry. Everything below describes the b10221
+  build and stays true of it. ***
 Built            : 2026-09-16 05:28:47 UTC (2026-09-15 local)
 Built by         : linux/build.sh riscv64 -> container-build.sh (container route)
 Build host       : the same x86_64 laptop (Dell Precision 7770, LMDE 7), under
@@ -638,4 +726,388 @@ Adopted into runtimes/linux-riscv64/native/ : YES, 2026-09-15, with
                    14,022,316 bytes - the "SHA256 unstripped" above is the
                    decompressed file's hash (build-id verified equal before and
                    after the round trip through xz)
+================================================================================
+
+
+================================================================================
+SUPERSEDED ENTRIES
+================================================================================
+The two macOS entries of the UNPATCHED b12891 builds (2026-11-30 to
+2026-12-01), word for word apart from their title lines, come first; their
+binaries, unstripped twins and dSYMs were replaced by the patched builds above,
+not kept.
+
+================================================================================
+osx-x64      SUPERSEDED 2026-12-01 - unpatched b12891 build, replaced by the patched one
+================================================================================
+Source           : llama.cpp tag b12891, commit
+                   ce94c097bc2e6d8023728ce9f85de8247264d8b7, llama 1.1.0-dev,
+                   ggml 1.1.1, WITH libmtmd (tools/mtmd) - llama.cpp/UPSTREAM.txt
+Built            : 2026-12-01 06:50:30 UTC (2026-11-30 local). It replaces the
+                   b10221 build of 2026-09-16 04:07:48 UTC (sha256 03af0e77...,
+                   LC_UUID E98A82F7-4F50-3E3E-955F-96CC1242669A), whose entry
+                   is kept, unchanged, under SUPERSEDED ENTRIES at the end of
+                   this file.
+Built by         : macos/build-osx-x64.sh - the CROSS route, on an Apple Silicon
+                   Mac (CMAKE_OSX_ARCHITECTURES=x86_64). The first time this route
+                   was run; it needed no change.
+Build host       : Apple Silicon Mac mini, M2 Pro (10 cores), macOS 27.2.1
+                   (arm64). NOT an Intel Mac: the executing gate checks ran
+                   under Rosetta 2.
+Duration         : 32 s cold (the scripts delete their build trees every run;
+                   no ccache)
+Network          : not used - the vendored source, the conformance model and
+                   the expected logits are all files in this repository
+Compiler         : Apple clang version 21.0.0 (clang-2100.4.1.1)
+cmake / ninja    : 4.4.5 / 1.13.2 (cmake newer than the 4.4.3 pin - the README
+                   allows newer and BUILD-INFO records it; ninja equal)
+arch options     : -DGGML_METAL=OFF -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple
+                   (plus -DCMAKE_OSX_ARCHITECTURES=x86_64 for the cross route)
+CPU baseline     : x86-64 with AVX2, FMA, F16C, BMI2 (no AVX-512)
+GPU backend      : none. Metal OFF - a CPU-only slice by decision (Jeremy,
+                   2026-09-15); see the superseded entry for the Intel UHD 630
+                   NaN finding that also argues for it.
+libmtmd          : built and folded in (the wrapper forces LLAMA_BUILD_MTMD=ON,
+                   MTMD_VIDEO=OFF); its vendor/ dependencies are compiled in
+                   (miniaudio with MA_NO_DEVICE_IO, stb_image, vendor-hash) and
+                   none of their symbols is exported
+Deployment target: 13.3 (checked by the gate, not merely requested; and PROVEN
+                   at compile time by -Werror=unguarded-availability-new - zero
+                   availability warnings with libmtmd and the newer ggml).
+                   `nm -m` on the shipped file: NO weak imports.
+Patches applied  : none
+
+File             : libcodebrix_llama.dylib   install name @rpath/libcodebrix_llama.dylib
+Size (stripped)  : 7,810,880 bytes (as shipped, signed; measured after codesign).
+                   The b10221 slice was 4,198,752: libmtmd and upstream's growth.
+Size (unstripped): 9,763,280 bytes
+SHA256           : 50a1bb9fbc8774a3b8938f60942f8033b19caf80c9a71f5a9ec0e2b3dc23ce4e
+                   *** Expected to be reproducible except for LC_UUID, as the
+                   b10221 osx-x64 slice was; not re-measured at b12891. A
+                   rebuild legitimately produces a different sha256. ***
+SHA256 unstripped: 95cf5376b467e48c96d1b237b5c9a5358b482cc62c1e0f6ad68fb64f220d38a8
+LC_UUID          : BA26D270-C6E1-336B-8866-5E036A26D244 (NOT stable across
+                   builds; the stored unstripped twin and dSYM carry this one -
+                   verified equal on all three with dwarfdump --uuid at adoption)
+Debug symbols    : libcodebrix_llama.dylib.dSYM (DWARF file 73,061,015 bytes),
+                   stored under unstripped/osx-x64/. dsymutil printed no
+                   duplicate-object warning this time.
+Dependencies     : /usr/lib/libSystem.B.dylib
+                   /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+                   /usr/lib/libc++.1.dylib
+Weak imports     : none
+Signature        : ad-hoc (codesign --sign -), applied after strip and
+                   install_name_tool; re-verified (codesign -v) after the copy
+                   into runtimes/
+Exports          : 1,315 symbols, all llama_* / ggml_* / gguf_* / mtmd_* /
+                   codebrix_llama_*; all 240 LLAMA_API functions and all 120
+                   MTMD_API functions present (375/375 required incl. the
+                   extras); exactly 120 mtmd_* symbols, i.e. no C-linkage mtmd
+                   internals leak. Every one of the 302 functions the managed
+                   binding declares is exported.
+Gate             : architecture ok (x86_64), 375/375 required exports, export
+                   surface exact, install name ok, system-only dependencies,
+                   minos 13.3 ok, signature ok, smoke test passed UNDER ROSETTA 2
+                   (106/106 entry points, 2 devices: BLAS (ACCEL, Accelerate) +
+                   CPU, system info "CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 =
+                   1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | ACCELERATE
+                   = 1 | REPACK = 1", mtmd_default_marker() = "<__media__>"),
+                   model regeneration byte-identical, conformance CPU: 12
+                   positions, 64 logits each, max |diff| 1.16e-04, PASSED. That
+                   is up from 4.98e-08 at b10221 and IDENTICAL, position by
+                   position, to the osx-arm64 CPU path below: b12891's CPU
+                   F16 x F32 matmul keeps the F32 operand in F32 where b10221
+                   (and so the AVX2 reference) rounded it to F16 - an upstream
+                   precision improvement that the attention over the F16 K/V
+                   cache exposes from position 1 on. Position 0: 4.97e-08.
+                   Measured, not assumed: test-vectors/README.txt.
+Build noise      : four -Wdeprecated-declarations warnings, all in our
+                   test-vectors/conformance-check.c (llama_batch_init,
+                   llama_batch_free, llama_decode are deprecated at b12891 but
+                   still exported; the managed binding uses the same three).
+Not verified     : execution on Intel hardware (Rosetta 2 only), and the managed
+                   test suite against THIS file - the build machine has no x64
+                   .NET runtime, so the ModelRunner tests ran against osx-arm64
+                   only.
+Reproducibility  : not measured at b12891 (one run).
+Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/osx-x64/native/ : YES,
+                   2026-11-30, with llama.cpp's LICENSE beside it as
+                   LICENSE-LlamaCpp.txt (unchanged). Unstripped twin + dSYM
+                   replaced under unstripped/osx-x64/ (SHA256SUMS regenerated)
+                   in the same change; src/CodeBrix.Ollama.ModelRunner/Native/
+                   SHA256SUMS regenerated, its line equal to the SHA256 above.
+
+
+================================================================================
+osx-arm64    SUPERSEDED 2026-12-01 - unpatched b12891 build, replaced by the patched one
+================================================================================
+Source           : llama.cpp tag b12891, commit
+                   ce94c097bc2e6d8023728ce9f85de8247264d8b7, llama 1.1.0-dev,
+                   ggml 1.1.1, WITH libmtmd (tools/mtmd) - llama.cpp/UPSTREAM.txt
+Built            : 2026-12-01 06:46:58 UTC (2026-11-30 local). It replaces the
+                   b10221 build of 2026-09-16 03:51:11 UTC (sha256 65339b09...,
+                   LC_UUID 88DBABCC-377F-3BBB-A943-F3E67AD56808), whose entry is
+                   kept, unchanged, under SUPERSEDED ENTRIES at the end of this
+                   file.
+Built by         : macos/build-osx-arm64.sh (native build, Apple Silicon Mac)
+Build host       : Apple Silicon Mac mini, M2 Pro (10 cores), macOS 27.2.1 (arm64)
+Duration         : 43 s cold, including the gate's first-load Metal shader
+                   compile
+Network          : not used - the vendored source, the conformance model and
+                   the expected logits are all files in this repository
+Compiler         : Apple clang version 21.0.0 (clang-2100.4.1.1)
+cmake / ninja    : 4.4.5 / 1.13.2 (cmake newer than the 4.4.3 pin; ninja equal)
+arch options     : -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_METAL=ON
+                   -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple
+CPU baseline     : armv8.2-a + dotprod + fp16
+GPU backend      : Metal, shader library embedded in the dylib (no .metallib
+                   ships beside it). At b12891 the first load compiles it in
+                   about 30 named pieces (fa_*, mul_mv, mul_mm, ...), up to
+                   ~4.8 s each on the M2 Pro with a cold shader cache; the
+                   device reports "tensor API disabled for pre-M5 and pre-A19
+                   devices". Verified by the gate's Metal conformance pass.
+libmtmd          : built and folded in (LLAMA_BUILD_MTMD=ON, MTMD_VIDEO=OFF, both
+                   forced by the wrapper); miniaudio (MA_NO_DEVICE_IO), stb_image
+                   and vendor-hash compiled in, none of their symbols exported
+Deployment target: 13.3 (checked by the gate, not merely requested; and PROVEN
+                   at compile time by -Werror=unguarded-availability-new - zero
+                   availability warnings)
+Patches applied  : none
+
+File             : libcodebrix_llama.dylib   install name @rpath/libcodebrix_llama.dylib
+Size (stripped)  : 12,561,712 bytes (as shipped, signed). The b10221 slice was
+                   4,307,696: libmtmd, a much larger embedded Metal library and
+                   upstream's growth.
+Size (unstripped): 14,653,416 bytes
+SHA256           : 61ab9a75e2120130986fa3a0ab7109f0a32bf5804c800dd8dc682c6c7c819bad
+                   *** Expected to be reproducible except for LC_UUID; not
+                   measured over repeated runs on this slice. ***
+SHA256 unstripped: 8d8056378e03bd4b6acdae38ae3d0c66975821a1f206a2b13f8253348980511d
+LC_UUID          : 120C9515-49F5-3533-A0B7-1FBF33AF91AD (NOT stable across
+                   builds; the stored unstripped twin and dSYM carry this one -
+                   verified equal on all three with dwarfdump --uuid at adoption)
+Debug symbols    : libcodebrix_llama.dylib.dSYM (DWARF file 72,055,752 bytes),
+                   stored under unstripped/osx-arm64/
+Dependencies     : /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+                   /usr/lib/libSystem.B.dylib
+                   /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+                   /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+                   /System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit
+                   /usr/lib/libc++.1.dylib
+                   /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+                   /usr/lib/libobjc.A.dylib
+                   (the same eight as at b10221 - libmtmd added none)
+Weak imports     : only _OBJC_CLASS_$_MTLResidencySetDescriptor (macOS 15 feature,
+                   guarded by @available in ggml-metal) and libSystem's
+                   __availability_version_check - both correct, as at b10221
+Signature        : ad-hoc (codesign --sign -), applied after strip and
+                   install_name_tool (codesign printed "replacing existing
+                   signature" - the linker's own arm64 ad-hoc signature, as
+                   expected); re-verified (codesign -v) after the copy into
+                   runtimes/
+Exports          : 1,689 symbols, all llama_* / ggml_* / gguf_* / mtmd_* /
+                   codebrix_llama_*; all 240 LLAMA_API functions and all 120
+                   MTMD_API functions present (375/375 required incl. the
+                   extras); exactly 120 mtmd_* symbols. Every one of the 302
+                   functions the managed binding declares is exported.
+Gate             : architecture ok (arm64), 375/375 required exports, export
+                   surface exact, install name ok, system-only dependencies
+                   (Metal list), minos 13.3 ok, signature ok, smoke test passed
+                   (106/106 entry points, 3 devices: MTL0 (GPU, Apple M2 Pro) +
+                   BLAS (ACCEL, Accelerate) + CPU, system info "MTL :
+                   EMBED_LIBRARY = 1 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1
+                   | DOTPROD = 1 | LLAMAFILE = 1 | ACCELERATE = 1 | REPACK = 1",
+                   mtmd_default_marker() = "<__media__>"), model regeneration
+                   byte-identical, conformance CPU: 12 positions, 64 logits
+                   each, max |diff| 1.16e-04, PASSED (b10221: 1.43e-04; now
+                   identical position by position to osx-x64 - see that entry);
+                   conformance Metal (all layers offloaded): max |diff|
+                   5.94e-04, PASSED - up from 1.14e-04 (re-measured on this
+                   machine with the b10221 library the same day), about 1.7x
+                   inside the 1e-3 tolerance. Investigated before adoption, as
+                   test-vectors/README.txt asks: with this model's shapes (F32
+                   weights, k = 32, a 12-token batch) b12891's ggml-metal picks
+                   its half-precision simdgroup matmul kernel where b10221 used
+                   the F32 matrix-vector one (b10221 already used the
+                   half-precision kernel for k = 64 / 256, with the same
+                   ~2.5e-4 relative error). Same precision class, applied to
+                   more of the tiny model; not a defect. Argmax exact at every
+                   position on both paths.
+Build noise      : the same four -Wdeprecated-declarations warnings in our
+                   conformance-check.c as osx-x64; nothing else.
+Managed tests    : run against THIS file on 2026-11-30 (ModelRunner test
+                   classes, one at a time): NativeLibraryHashesTests 8/8,
+                   NativeDefaultsTests 7/7 (struct sizes AND field offsets
+                   against the C compiler, and every default), NativeLibraryLoaderTests
+                   22/22, NativeConformanceTests 3/3, NativeGgufTests 5/5,
+                   NativeLogTests 5/5, NativeTextTests 9/9, ParameterMapperTests
+                   59/59, ModelQuantizerTests 25/25 (byte-for-byte against the
+                   committed quantizer fixtures), RunningModelConformanceTests
+                   21/21, RunningModelRequestTests 21/21, GgufQuantizationTypeTests
+                   3/3, EngineGrammarTests 6/6, PrefixCacheTests 9/9 - all passed.
+Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/osx-arm64/native/ : YES,
+                   2026-11-30, with llama.cpp's LICENSE beside it as
+                   LICENSE-LlamaCpp.txt (unchanged). Unstripped twin + dSYM
+                   replaced under unstripped/osx-arm64/ (SHA256SUMS
+                   regenerated) in the same change; Native/SHA256SUMS
+                   regenerated, its line equal to the SHA256 above.
+
+The two macOS entries as they stood until 2026-11-30, word for word apart from
+their title lines. They
+describe the b10221 builds that were in the package from 2026-09-15 to
+2026-11-30 and are kept for their findings (the 13.3 floor, the Intel Metal NaN
+result, the LC_UUID reproducibility measurement), which still hold. Their
+binaries, unstripped twins and dSYMs were replaced, not kept.
+
+================================================================================
+osx-x64      SUPERSEDED 2026-11-30 - b10221 build, replaced by the b12891 one
+================================================================================
+Built            : 2026-09-16 04:07:48 UTC (2026-09-15 local) - the REBUILD at
+                   the 13.3 floor. It replaces the entry for the 11.0-floor build
+                   of 2026-09-16 00:05:52 UTC (sha256 b06df3a7..., LC_UUID
+                   5830F46C-EFA7-3F60-840C-45833A3F0831), which was adopted the
+                   same day and withdrawn when the osx-arm64 run (below) showed
+                   that it weak-imported Accelerate's cblas_sgemm$NEWLAPACK$ILP64
+                   (a 13.3+ symbol) and would have crashed at the first BLAS
+                   matmul on macOS 11.0-13.2. Everything that build established
+                   about the slice (reproducibility, the Metal NaN finding, the
+                   export surface) still holds and is kept below.
+Built by         : macos/build-osx-x64.sh (native route, Intel Mac)
+Build host       : Intel Mac mini (2018), i7-8700B, macOS 15.8 (x86_64),
+                   SDK 26.2
+Duration         : 60 s (warm ccache; the first build of the day was about
+                   4 minutes cold)
+Network          : not used - the vendored source, the conformance model and
+                   the expected logits are all files in this repository
+Compiler         : Apple clang version 17.0.0 (clang-1700.6.4.2)
+cmake / ninja    : 4.4.3 / 1.13.2 (both equal to the pins)
+arch options     : -DGGML_METAL=OFF -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple
+CPU baseline     : x86-64 with AVX2, FMA, F16C, BMI2 (no AVX-512)
+GPU backend      : none. Metal OFF - a CPU-only slice by decision (Jeremy,
+                   2026-09-15), and necessarily so: at this commit ggml-metal
+                   returned NaN for every logit on the Intel UHD 630 (verified
+                   with a separate Metal-enabled trial build the same day).
+Deployment target: 13.3 (checked by the gate, not merely requested; and PROVEN
+                   at compile time by -Werror=unguarded-availability-new - zero
+                   warnings in the build log). `nm -m` on the shipped file shows
+                   NO weak imports at all: cblas_sgemm$NEWLAPACK$ILP64 is a
+                   normal Accelerate import, as it must be at 13.3.
+
+File             : libcodebrix_llama.dylib   install name @rpath/libcodebrix_llama.dylib
+Size (stripped)  : 4,198,752 bytes (as shipped, signed; measured after codesign)
+Size (unstripped): 5,195,632 bytes
+SHA256           : 03af0e77f6cb2fb6207d53688c796baf0d8bd9d237c7264a6e55a5bd8c5a4b76
+                   *** REPRODUCIBLE EXCEPT FOR LC_UUID - see Reproducibility below.
+                   A rebuild legitimately produces a different sha256. ***
+SHA256 unstripped: 558ce454a4289ddb76b6e3e7e81a81d988e7faa7fca3364ecd0d34bd3467eb56
+LC_UUID          : E98A82F7-4F50-3E3E-955F-96CC1242669A (NOT stable across builds;
+                   the stored unstripped twin and dSYM carry this one - verified
+                   equal on all three with dwarfdump --uuid at adoption)
+Debug symbols    : libcodebrix_llama.dylib.dSYM, 57 MB, stored under unstripped/osx-x64/
+Dependencies     : /usr/lib/libSystem.B.dylib
+                   /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+                   /usr/lib/libc++.1.dylib
+Weak imports     : none
+Signature        : ad-hoc (codesign --sign -), applied after strip and
+                   install_name_tool; re-verified after the copy into runtimes/
+Exports          : 1,159 symbols, all llama_* / ggml_* / gguf_* / codebrix_llama_*;
+                   all 233 LLAMA_API functions present
+Reproducibility  : established on the 11.0-floor build of the same day - four
+                   consecutive from-scratch runs (two with ZERO_AR_DATE=1, which
+                   changed nothing). Consecutive UNSTRIPPED builds differ in 18
+                   bytes (the 16-byte LC_UUID and 2 bytes in the symbol-table
+                   region); the STRIPPED, signed files differ in 112 bytes (UUID
+                   + the signature covering it). All code and data identical;
+                   every run passed the whole gate. Cause and reasoning:
+                   macos/README.txt, "WHAT HAS AND HAS NOT BEEN VERIFIED", item
+                   1. Compare size, exports and gate result, not the hash. Not
+                   re-measured over repeated runs at the 13.3 floor.
+Gate             : architecture ok, 248/248 required exports, export surface
+                   exact, install name ok, system-only dependencies, minos 13.3
+                   ok, signature ok, smoke test passed (75/75 entry points,
+                   2 devices: BLAS/Accelerate + CPU, system info "AVX = 1 |
+                   AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 |
+                   ACCELERATE = 1 | REPACK = 1"), model regeneration
+                   byte-identical, conformance CPU: 12 positions, 64 logits
+                   each, max |diff| 4.98e-08, PASSED (identical spread to the
+                   11.0-floor build: the floor changes which symbols are
+                   imported, not the arithmetic)
+Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/osx-x64/native/ : YES,
+                   2026-09-15, with llama.cpp's LICENSE beside it as
+                   LICENSE-LlamaCpp.txt. Unstripped twin + dSYM stored under
+                   unstripped/osx-x64/ (SHA256SUMS regenerated) in the same
+                   commit, replacing the 11.0-floor twin.
+
+
+================================================================================
+osx-arm64    SUPERSEDED 2026-11-30 - b10221 build, replaced by the b12891 one
+================================================================================
+Built            : 2026-09-16 03:51:11 UTC (2026-09-15 local)
+Built by         : macos/build-osx-arm64.sh (native build, Apple Silicon Mac)
+Build host       : Apple Silicon Mac mini, M2 Pro (10 cores), macOS 27.0 (arm64),
+                   Xcode 27.0
+Duration         : 30 s cold (this run); 44 s on the first run the same day
+Network          : not used - the vendored source, the conformance model and
+                   the expected logits are all files in this repository
+Compiler         : Apple clang version 21.0.0 (clang-2100.3.34.2)
+cmake / ninja    : 4.4.3 / 1.13.2 (both equal to the pins)
+arch options     : -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_METAL=ON
+                   -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple
+CPU baseline     : armv8.2-a + dotprod + fp16
+GPU backend      : Metal, shader library embedded in the dylib (no .metallib
+                   ships beside it; compiled at first load - 9 s on the M2 Pro
+                   the first time, 0.03 s afterwards from macOS's shader
+                   cache). Verified by the gate's Metal conformance pass.
+Deployment target: 13.3 (checked by the gate, not merely requested; and PROVEN
+                   at compile time by -Werror=unguarded-availability-new - zero
+                   warnings). This is the run that raised the floor from 11.0:
+                   the first run, at 11.0, passed every gate check but its build
+                   log showed cblas_sgemm$NEWLAPACK$ILP64 (13.3+) and
+                   -[MTLSharedEvent waitUntilSignaledValue:timeoutMS:] (12.0+)
+                   called unguarded, i.e. weak-imported. That run was NOT
+                   adopted. Reasoning: macos/README.txt, THE MINIMUM macOS
+                   VERSION; the pin: linux/pins.env MACOS_MIN_VERSION.
+
+File             : libcodebrix_llama.dylib   install name @rpath/libcodebrix_llama.dylib
+Size (stripped)  : 4,307,696 bytes (as shipped, signed)
+Size (unstripped): 5,524,600 bytes
+SHA256           : 65339b09a95f795b075b6e9ea61d2b38fc82b9753a4efd17863e5974c8ac47c4
+                   *** Expected to be reproducible except for LC_UUID, as osx-x64
+                   is; not yet measured over repeated runs on this slice. ***
+SHA256 unstripped: 2a59d2717dca40aa9ad52eee19fa7d35278f9fe8bb99111882dc807c8e77e455
+LC_UUID          : 88DBABCC-377F-3BBB-A943-F3E67AD56808 (NOT stable across builds;
+                   the stored unstripped twin and dSYM carry this one)
+Debug symbols    : libcodebrix_llama.dylib.dSYM, 57 MB, stored under unstripped/osx-arm64/
+Dependencies     : /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+                   /usr/lib/libSystem.B.dylib
+                   /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+                   /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+                   /System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit
+                   /usr/lib/libc++.1.dylib
+                   /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+                   /usr/lib/libobjc.A.dylib
+Weak imports     : only _OBJC_CLASS_$_MTLResidencySetDescriptor (macOS 15 feature,
+                   guarded by @available in ggml-metal) and libSystem's
+                   __availability_version_check - both correct
+Signature        : ad-hoc (codesign --sign -), applied after strip and
+                   install_name_tool; re-verified after the copy into runtimes/
+Exports          : 1,392 symbols, all llama_* / ggml_* / gguf_* / codebrix_llama_*;
+                   all 233 LLAMA_API functions present
+Gate             : architecture ok, 248/248 required exports, export surface
+                   exact, install name ok, system-only dependencies (Metal
+                   list), minos 13.3 ok, signature ok, smoke test passed (75/75
+                   entry points, 3 devices: MTL0 Apple M2 Pro + BLAS/Accelerate
+                   + CPU, system info "MTL : EMBED_LIBRARY = 1 | CPU : NEON = 1
+                   | ARM_FMA = 1 | FP16_VA = 1 | DOTPROD = 1 | LLAMAFILE = 1 |
+                   ACCELERATE = 1 | REPACK = 1"), model regeneration
+                   byte-identical, conformance CPU: 12 positions, 64 logits
+                   each, max |diff| 1.43e-04, PASSED; conformance Metal (all
+                   layers offloaded): max |diff| 1.14e-04, PASSED. Both spreads
+                   are the expected cross-architecture rounding against the
+                   AVX2-generated reference (the x64 CPU path's 4.98e-08 was
+                   AVX2 checking AVX2); argmax exact at every position.
+Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/osx-arm64/native/ : YES,
+                   2026-09-15, with llama.cpp's LICENSE beside it as
+                   LICENSE-LlamaCpp.txt. Unstripped twin + dSYM stored under
+                   unstripped/osx-arm64/ (SHA256SUMS extended) in the same commit.
 ================================================================================

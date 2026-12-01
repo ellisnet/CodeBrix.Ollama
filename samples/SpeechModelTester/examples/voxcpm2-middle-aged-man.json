@@ -1,0 +1,13 @@
+// VoxCPM2, live run (h): a second voice - a middle-aged man, deep, calm and steady - with another seed, the same
+// text as voxcpm2-pcm16.json. Run from anywhere:
+//   SpeechModelTester samples/SpeechModelTester/examples/voxcpm2-middle-aged-man.json
+{
+  "model": "voxcpm2",
+  "text": "Hello! This is VoxCPM speaking from the CodeBrix speech model tester.",
+  "voice": "A middle-aged man with a deep, calm and steady voice",
+  "allowDownload": true,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/voxcpm2-middle-aged-man.wav",
+  "wavFormat": "pcm16",
+  "seed": 42
+}

@@ -47,9 +47,15 @@ internal static class NativeLibraryLoader
 
     /// <summary>
     /// The short upstream llama.cpp commit the vendored headers, and therefore these structure layouts,
-    /// were taken from. The full commit is 815a2a5915f22ce6a760c676389c5dfe8535c08f.
+    /// were taken from: tag b12891, full commit ce94c097bc2e6d8023728ce9f85de8247264d8b7.
     /// </summary>
-    public const string ExpectedUpstreamCommit = "815a2a59";
+    /// <remarks>
+    /// A native built from any other commit is refused at load time, which is what keeps a native that is out
+    /// of step with these declarations from ever being called: until 2026-11-30 the binding and every native
+    /// were at b10221 (815a2a59), and a native still at that commit now fails here with a clear message instead
+    /// of reading the parameter structures with the wrong layout.
+    /// </remarks>
+    public const string ExpectedUpstreamCommit = "ce94c097";
 
     private static readonly object Gate = new object();
     private static readonly object InitializationGate = new object();

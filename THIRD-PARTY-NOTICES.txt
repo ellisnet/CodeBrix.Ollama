@@ -28,6 +28,22 @@ llama.cpp's own checkpoint converter, which is Python, ported so that turning a
 checkpoint into a GGUF file needs nothing installed either. Entries 18-20 cover
 MuseCoco decoding, architecture data, sinusoidal positions and BERT WordPiece.
 
+Entries 21 to 26 cover the text-to-speech work of 2026-11-30 and 2026-12-01,
+and entry 1 grew with it. Entry 1 now covers llama.cpp b12891 - the snapshot
+was re-vendored from b10221, and from b12891 it carries upstream's libmtmd and
+the build applies two patches of this repository's own - and the Qwen3-TTS
+conversion ModelManager ports from it. Entry 21 covers the small third-party
+libraries in the snapshot's vendor/ folder that libmtmd compiles or carries.
+Entry 22 covers the SNAC audio codec, whose decoder ModelManager exports and
+ModelRunner runs; entry 23 OpenBMB's VoxCPM; entry 24 the Qwen team's
+Qwen3-TTS; entry 25 Maya Research's Maya1; and entry 26 SLEEF's
+single-precision exponential, which ModelManager reproduces so that a
+conversion matches PyTorch's arithmetic bit for bit (PyTorch is named beside
+it). Entry 17 now also covers the transformers generation code two sampler
+orders follow. In every case what was taken is the publisher's reference
+behaviour, ported by hand into C#: no model weights are in this repository,
+and nothing of the publishers' Python is shipped or run.
+
 Four distinct things in this repository come from other people today, and all
 four are covered below. They are a way of grouping what is here, not the list
 of entries: the numbered entries further down are organised by copyright
@@ -35,7 +51,9 @@ holder, and one of these four things can span several of them.
 
   1. THE VENDORED SOURCE. llama-native-tools/llama.cpp/ is an unmodified
      snapshot of the build-sufficient subset of the upstream llama.cpp source
-     tree (which contains the ggml tensor library), committed to this
+     tree (which contains the ggml tensor library and, from b12891, the
+     libmtmd multimodal library and the third-party single-file libraries it
+     needs - entry 21), committed to this
      repository so the native libraries can be rebuilt from it alone, years
      from now, with no dependency that may have disappeared. It is the only
      source the native libraries are ever built from.
@@ -45,7 +63,13 @@ holder, and one of these four things can span several of them.
      libcodebrix_llama.so / codebrix_llama.dll compiled from exactly that
      source, one per runtime identifier - all seven of them as of 2026-09-16:
      linux-arm64, linux-riscv64, linux-x64, osx-arm64, osx-x64, win-arm64 and
-     win-x64.
+     win-x64. AS OF 2026-12-01 THEY ARE NOT ALL BUILT FROM THE SAME SOURCE:
+     osx-arm64 and osx-x64 were rebuilt from the b12891 snapshot with the two
+     patches entry 1 names, and the five Linux and Windows libraries in the
+     working tree are still the b10221 builds of 2026-09-15, unpatched and
+     without libmtmd. They are to be rebuilt from the b12891 snapshot before
+     any package is published (MAINTAINER-README.txt, BEFORE THE NEXT
+     RELEASE); until then this file describes both.
 
   3. THE PORTED MANAGED CODE. src/CodeBrix.Ollama.ModelManager/ contains C#
      code ported by hand from the Ollama server's Go source: model-name
@@ -65,8 +89,17 @@ holder, and one of these four things can span several of them.
      library, which is Python (entry 17), and src/CodeBrix.Ollama.ModelManager/Convert/ together with
      Gguf/GgufWriter.cs and src/CodeBrix.Ollama.Core/Tokenizers/
      Gpt2MergeTable.cs contains C# ported from llama.cpp's own checkpoint
-     converter, which is Python (entry 1). Every ported file names its upstream
-     source in its first lines, in a trailing comment on its namespace line.
+     converter, which is Python (entry 1). The speech work added more of the
+     same kind: ModelManager's Convert/Qwen3Tts/ ports llama.cpp's Qwen3-TTS
+     converter (entry 1) and SLEEF's exponential (entry 26), and its
+     Export/Snac/ and Export/VoxCpm2/ port the model structure of SNAC (entry
+     22) and VoxCPM (entry 23) into ONNX graph builders; ModelRunner's
+     Drivers/Maya1/, Drivers/Qwen3Tts/, Drivers/Snac/ and Drivers/VoxCpm2/
+     port the publishers' reference inference (entries 25, 24, 22 and 23, with
+     entries 1 and 17 for the pieces taken from llama.cpp and transformers),
+     and its Native/ binds libmtmd's header (entry 1). Every ported file
+     names its upstream source in its first lines, in a trailing comment on
+     its namespace line.
 
   4. THE COPIED DATA FILES. src/CodeBrix.Ollama.ModelRunner/Templates/
      OllamaGo/BuiltIn/ holds Ollama's twenty built-in chat templates, their
@@ -75,12 +108,14 @@ holder, and one of these four things can span several of them.
      (entry 3). Three further sets of copied files live in the test project
      only and are in no package: Ollama's template/testdata (entry 3),
      llama.cpp's schema-to-grammar test cases (entry 1) and ten public models'
-     chat templates (entries 8 to 14).
+     chat templates (entries 8 to 14). The speech work added one more to the
+     test project: a reduced copy of VoxCPM2's tokenizer files (entry 23).
 
 All four are governed by the licences reproduced in full below. Every one of
-them - MIT, BSD-3-Clause, and the Apache License 2.0 (with and without the LLVM
-exception) - is permissive and compatible with this repository's own MIT
-licence.
+them - MIT, MIT No Attribution, BSD-2-Clause, BSD-3-Clause, the Boost Software
+License 1.0, the Apache License 2.0 (with and without the LLVM exception), and
+dedications to the public domain, the Unlicense among them - is permissive and
+compatible with this repository's own MIT licence.
 
 NuGet package dependencies are not listed here, as elsewhere in this family.
 CodeBrix.Ollama.ModelManager depends on CodeBrix.Python.MitLicenseForever,
@@ -107,26 +142,66 @@ HOW THE BSD-3-CLAUSE NOTICE REQUIREMENT IS SATISFIED
     the assembly that carries the ported code. The forty-one source files
     ported from Go (entry 5) also keep their upstream copyright header.
 
+HOW THE NOTICE REQUIREMENTS OF THE vendor/ LIBRARIES ARE SATISFIED
+    From b12891 the native library also carries code from three single-file
+    libraries in the snapshot's vendor/ folder (entry 21). Two of them ask for
+    their notice to travel with a binary: xxHash (BSD-2-Clause, the same
+    "documentation and/or other materials" condition as above) and
+    rotate-bits (MIT). Entry 21 reproduces both in full, and this file is
+    packed beside every native library as described above. miniaudio and
+    stb_image are each offered under a choice that includes a public-domain
+    dedication, and the SHA-1 and SHA-256 code is public domain, so none of
+    them imposes a notice requirement; they are credited in entry 21 all the
+    same, with their licence texts.
+
 WHAT WAS COPIED FROM UPSTREAM, AND WHAT WAS NOT
-    Six top-level paths, complete and unmodified: CMakeLists.txt, LICENSE,
-    cmake/, ggml/, src/, include/ - 1,467 files, about 25 MB. The rest of the
-    upstream tree (common/, vendor/, tools/, examples/, tests/, docs/, models/,
-    gguf-py/, scripts/ and the others - about 140 MB, including 75 MB of
-    vocabulary files derived from third-party models) is not needed to build
-    the library and was deliberately not copied. The exact copy command and
-    the full list of what was excluded are in llama-native-tools/llama.cpp/
-    UPSTREAM.txt. Because it is a subset, this file inventories what IS here,
-    not the whole upstream project.
+    At tag b12891 (re-vendored on 2026-11-30): eight paths, unmodified -
+    CMakeLists.txt, LICENSE, cmake/, ggml/, src/ and include/ complete;
+    vendor/ complete but for vendor/cpp-httplib/; and tools/mtmd/ but for its
+    two command-line programs, its debug program, its test scripts and test
+    media and its Python - 2,106 files, about 41.8 MB. The rest of the
+    upstream tree (common/, vendor/cpp-httplib/, the rest of tools/,
+    examples/, tests/, docs/, models/, gguf-py/, conversion/, scripts/ and the
+    others, including the vocabulary files derived from third-party models) is
+    not needed to build the library and was deliberately not copied. The test
+    media of tools/mtmd/ in particular - a JPEG, an MP3 and an MP4 of unstated
+    licence - were left out. The exact copy command and the full list of what
+    was excluded are in llama-native-tools/llama.cpp/UPSTREAM.txt. Because it
+    is a subset, this file inventories what IS here, not the whole upstream
+    project. (Until 2026-11-30 the snapshot was tag b10221: the six paths
+    above without vendor/ and tools/mtmd/, 1,467 files, about 25 MB.)
 
 WHAT WAS MODIFIED
-    NOTHING. Not one vendored file has been edited, renamed, reformatted or
-    deleted. One file was ADDED, and it is a new file rather than a change to
-    an existing one: llama-native-tools/llama.cpp/UPSTREAM.txt, which records
-    where the snapshot came from. llama-native-tools/patches/ exists for the
-    day a build needs a source change - applied at build time to a scratch
-    copy, never to the snapshot - and as of 2026-09-15 it is empty. If a patch
-    is ever added, this section must say so, because a patched binary is no
-    longer plain upstream llama.cpp.
+    IN THE SNAPSHOT, NOTHING. Not one vendored file has been edited, renamed,
+    reformatted or deleted. One file was ADDED, and it is a new file rather
+    than a change to an existing one: llama-native-tools/llama.cpp/
+    UPSTREAM.txt, which records where the snapshot came from.
+
+    IN THE BUILT LIBRARY, TWO PATCHES, from 2026-12-01. They live in
+    llama-native-tools/patches/, are original work of this repository, and
+    are applied by every platform's build script to a scratch copy of the
+    snapshot, never to the snapshot itself, so a binary built from that
+    folder is NOT plain upstream llama.cpp b12891:
+
+      001-export-tok-embd-rows.patch
+          src/llama-ext.h: C linkage (extern "C") around the declarations of
+          llama_model_get_tok_embd() and llama_model_get_tok_embd_rows(), so
+          that the library exports them under their C names. Upstream declares
+          them LLAMA_API in a C++ header, where their names are mangled.
+          Linkage only; no behaviour changes.
+      002-qwen3tts-subtalker-temperature.patch
+          tools/mtmd/ (models/models.h, models/qwen3tts-gen.cpp,
+          mtmd-graph.cpp, and a comment in mtmd.cpp): the Qwen3-TTS code
+          predictor divides its logits by the sampling temperature it is given
+          before top-k and top-p, as the publisher's reference code does.
+          Upstream passed the value down and then dropped it.
+
+    The osx-arm64 and osx-x64 libraries built on 2026-12-01 carry both. The
+    five Linux and Windows libraries in the working tree are the unpatched
+    b10221 builds and will carry both when they are rebuilt; the shared smoke
+    test requires llama_model_get_tok_embd_rows, which only patch 001
+    exports, so a build without it fails its gate. Each patch file's own
+    header says what it fixes and when it can be dropped.
 
     The shipped binary does contain ONE translation unit that is not
     upstream's: llama-native-tools/wrapper/codebrix_llama.c, two functions
@@ -150,6 +225,27 @@ WHAT IS NOT THIRD-PARTY, AND IS DELIBERATELY ABSENT FROM THIS FILE
     repository is ten public models' chat templates, as test fixtures, and
     those are entries 8 to 14.
 
+    THE SPEECH MODELS are in the same position: maya-research/maya1,
+    hubertsiuzdak/snac_24khz, Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign (and -Base)
+    and openbmb/VoxCPM2 are downloaded from their publishers by an
+    application, by samples/SpeechModelTester or by a maintainer filling the
+    speech tests' store, and are converted on that machine. None of their
+    weights is in this repository or its packages. Their licences, as the
+    Hugging Face Hub stated them on 2026-12-01: maya1 Apache-2.0, snac_24khz
+    MIT, Qwen3-TTS-12Hz-1.7B-VoiceDesign Apache-2.0, VoxCPM2 Apache-2.0. What
+    IS taken from them - reference code and configuration values, and one
+    reduced tokenizer fixture - is in entries 22 to 25. ggml-org's published
+    Qwen3-TTS Base GGUF was read once, on a maintainer's machine, as a
+    reference to compare a conversion against; nothing of it is in this
+    repository.
+
+    One ModelManager test (Convert/Llama3RopeScalingTests.cs) holds 64
+    single-precision numbers read from the rope_freqs.weight tensor of
+    ggml-org's Meta-Llama-3.1-8B-Instruct-Q4_0 GGUF, as the bit-exact
+    reference for the Llama 3 rotary factors. They are not weights: llama.cpp's
+    converter computes that tensor from four numbers in the model's
+    configuration, and the test computes them again and compares.
+
 NuGet package dependencies are not listed here; this file covers source code and
 binaries incorporated INTO this repository. (Neither library has any: both are
 base-class-library only.)
@@ -164,20 +260,30 @@ Project:    llama.cpp - LLM inference in C/C++, with the ggml tensor library
 Source URL: https://github.com/ggml-org/llama.cpp
             (ggml is developed in-tree at ggml/ and also at
              https://github.com/ggml-org/ggml)
-Version:    tag b10221 (upstream tags every merge with its build number;
-            this commit is the tag commit)
-Commit:     815a2a5915f22ce6a760c676389c5dfe8535c08f
-            "vendor : update BoringSSL to 0.20260730.0 (#26353)"
-            authored 2026-08-01
-ggml:       0.18.0 (ggml/CMakeLists.txt)
+Version:    tag b12891 (upstream tags every merge with its build number;
+            this commit is the tag commit), re-vendored 2026-11-30
+Commit:     ce94c097bc2e6d8023728ce9f85de8247264d8b7
+            "kv-cache : reuse SWA cells shared by several sequences once
+            masked for all of them (#32309)", committed 2026-12-01 (UTC)
+llama:      1.1.0-dev (CMakeLists.txt; what llama_version() returns)
+ggml:       1.1.1 (ggml/CMakeLists.txt)
+Previously: tag b10221, commit 815a2a5915f22ce6a760c676389c5dfe8535c08f
+            (2026-08-01, ggml 0.18.0) - the snapshot until 2026-11-30, and
+            still the source of the five Linux and Windows libraries in the
+            working tree until they are rebuilt
 Licence:    MIT (upstream file: LICENSE)
 Vendored:   llama-native-tools/llama.cpp/  (subset; see UPSTREAM.txt)
+Patches:    llama-native-tools/patches/001-export-tok-embd-rows.patch and
+            002-qwen3tts-subtalker-temperature.patch, applied at build time
+            (see WHAT WAS MODIFIED near the top of this file)
 
 Copyright holders. The upstream LICENSE names "The ggml authors"; individual
 source files name more, and the file headers are authoritative. Every distinct
-holder appearing anywhere in the vendored snapshot under MIT terms:
+holder appearing anywhere in the vendored snapshot's llama.cpp and ggml code
+under MIT terms (the third-party libraries under vendor/ are entry 21):
 
-    The ggml authors                      (LICENSE; ggml/src/ggml-cann/*)
+    The ggml authors                      (LICENSE; ggml/src/ggml-cann/*,
+                                           ggml/include/ggml-cann.h)
     Intel Corporation                     (ggml/src/ggml-sycl/*, ggml/include/
                                            ggml-sycl.h - MIT; see also entry 2)
     Codeplay Software Ltd.                (ggml/src/ggml-sycl/quantize.hpp,
@@ -191,7 +297,7 @@ holder appearing anywhere in the vendored snapshot under MIT terms:
                                            routine, credited inline as "MIT
                                            licensed" in ggml/src/ggml-cpu/ops.cpp,
                                            ggml/src/ggml-cuda/rope.cu,
-                                           ggml/src/ggml-metal/ggml-metal.metal
+                                           ggml/src/ggml-metal/kernels/rope.metal
                                            and ggml/src/ggml-opencl/kernels/rope.cl;
                                            from https://github.com/jquesnelle/yarn)
 
@@ -205,7 +311,11 @@ WHAT WAS INCORPORATED
     folded into one shared library, no OpenMP, no HTTP client, the CPU backend
     at a portable baseline per architecture (AVX2 on x64, armv8.2-a+dotprod+
     fp16 on arm64, scalar rv64gc on riscv64), Apple Accelerate as the BLAS on
-    macOS, and the Metal GPU backend on osx-arm64 only.
+    macOS, and the Metal GPU backend on osx-arm64 only. From b12891 the build
+    also turns on LLAMA_BUILD_MTMD, which builds libmtmd (tools/mtmd/)
+    without the rest of tools/ or common/, and folds it into the same shared
+    library; MTMD_VIDEO (the ffmpeg video helper) and GGML_OPENMP_FETCH stay
+    off.
 
 WHAT IS COMPILED INTO THE SHIPPED BINARIES
     From src/ and include/: the llama library - model loading (GGUF), the
@@ -216,27 +326,47 @@ WHAT IS COMPILED INTO THE SHIPPED BINARIES
     ggml-blas (macOS only, over Accelerate), ggml-metal (osx-arm64 only,
     including its Metal shader source embedded in the dylib; it too carries
     the YaRN routine).
+    In the b12891 builds (osx-arm64 and osx-x64 as of 2026-12-01; the five
+    Linux and Windows libraries when they are rebuilt), also: from
+    tools/mtmd/, libmtmd - the multimodal library: the image and audio
+    encoders' graphs, the media-decoding helpers, and the generation
+    interface whose Qwen3-TTS code predictor and audio decoder the
+    ModelRunner speech driver uses - with the two patches above applied; and
+    from vendor/, what libmtmd links: miniaudio's audio-file decoders,
+    stb_image, and the small vendor-hash archive (xxHash, SHA-1, SHA-256 and
+    the rotate-bits header) - entry 21.
 
 WHAT IS PRESENT IN THE SNAPSHOT BUT NOT COMPILED INTO ANY SHIPPED BINARY
-    * ggml/src/ggml-cuda, ggml-sycl, ggml-vulkan, ggml-opencl, ggml-hexagon,
-      ggml-cann, ggml-webgpu, ggml-openvino, ggml-musa, ggml-virtgpu,
-      ggml-zendnn, ggml-rpc, ggml-blas on non-macOS, and the other backends
-      under ggml/src/ - GPU and accelerator backends this package does not
-      enable. Kept because removing them would make the snapshot no longer
-      diffable against upstream, and so a backend can be switched on later
-      without re-vendoring. The Apache-2.0 material in entry 2 lives entirely
-      inside these never-compiled folders.
+    * ggml/src/ggml-cuda, ggml-hip, ggml-sycl, ggml-vulkan, ggml-opencl,
+      ggml-hexagon, ggml-cann, ggml-webgpu, ggml-openvino, ggml-musa,
+      ggml-virtgpu, ggml-zdnn, ggml-zendnn, ggml-et, ggml-hrx, ggml-rpc,
+      ggml-blas on non-macOS, and the other backends under ggml/src/ - GPU
+      and accelerator backends this package does not enable. Kept because
+      removing them would make the snapshot no longer diffable against
+      upstream, and so a backend can be switched on later without
+      re-vendoring. The Apache-2.0 material in entry 2 lives entirely inside
+      these never-compiled folders. ggml-hrx, new since b10221, carries no
+      per-file notice at all and is covered by the project LICENSE.
+    * tools/mtmd/mtmd-helper-video-ffmpeg.cpp - compiled only with
+      MTMD_VIDEO, which the build forces off (it would start an ffmpeg
+      process found on the PATH).
+    * vendor/sheredom/subprocess.h, which only that video helper uses, and
+      vendor/nlohmann/, which the vendored CMake configures as a header-only
+      interface target that nothing compiled here includes - entry 21.
+      vendor/nlohmann/json-deep-nesting.patch is upstream's own record of a
+      backport it applied to json.hpp; nothing here applies it.
     * ggml/src/ggml-cpu/kleidiai/* - Arm's KleidiAI glue, compiled only when
       GGML_CPU_KLEIDIAI is ON, which this package keeps OFF (turning it on
       would also make CMake download the KleidiAI kernel sources, which the
       rule this repository's native tooling lives by forbids).
-    * ggml/src/ggml-cpu/arch/{wasm,powerpc,loongarch,s390x}/ and the SpaceMiT
-      RISC-V kernels - architectures and extensions this package does not
-      target (riscv64 is built scalar).
+    * ggml/src/ggml-cpu/arch/{wasm,powerpc,loongarch,s390}/ and the SpaceMiT
+      RISC-V kernels (ggml/src/ggml-cpu/spacemit/) - architectures and
+      extensions this package does not target (riscv64 is built scalar).
     * cmake/download-models.cmake - inert; nothing in the subset includes it.
 
 MODIFICATIONS TO THE VENDORED SNAPSHOT
-    None. See "WHAT WAS MODIFIED" above.
+    None. The two patches the build applies to a scratch copy are listed
+    under "WHAT WAS MODIFIED" above.
 
 WHAT THE MANAGED CODE TAKES FROM UPSTREAM, BEYOND THE SNAPSHOT
     TWO of this repository's libraries take code from llama.cpp.
@@ -246,28 +376,51 @@ WHAT THE MANAGED CODE TAKES FROM UPSTREAM, BEYOND THE SNAPSHOT
     of the project - its own checkpoint converter and the gguf package under it
     - so that a checkpoint can be turned into a GGUF file by managed code with
     nothing installed. Neither part is vendored, and nothing of either is run.
-    Four of the five C++/header paths below are NOT in the vendored subset -
+    Four of the C++/header paths below are NOT in the vendored subset -
     common/, grammars/ and tests/ are not needed to
     build the native library, so they were deliberately not copied into it -
     and neither is any of the Python; all of them were read in a separate clone
     of the upstream repository at
-    commit 815a2a59, never in llama-native-tools/llama.cpp/. Every C# file
+    commit 815a2a59 (b10221), or, for what the text-to-speech work took, at
+    commit ce94c097 (b12891), never in llama-native-tools/llama.cpp/. The
+    headers and tools/mtmd/ sources the binding and the Qwen3-TTS driver were
+    written from ARE in the b12891 snapshot. Every C# file
     listed carries the family's provenance marker on its namespace line, in one
     of two spellings - the binding names the project,
       namespace CodeBrix.Ollama.ModelRunner; //was previously: ggml-org/llama.cpp <upstream path>;
     and the conversion port names the path and the tag,
       namespace CodeBrix.Ollama.ModelManager; //was previously: conversion/llama.py@b10221;
-    where b10221 is `git describe` for that same commit. Between them, the two
-    greps are how this list was compiled.
+    where b10221 (or b12891) is `git describe` for the commit read. Between
+    them, the greps in the INVENTORY section are how this list was compiled.
 
       include/llama.h and ggml/include/ggml.h, ggml-backend.h, ggml-cpu.h,
-      ggml-opt.h, gguf.h   (vendored; the snapshot is the source of truth for
+      ggml-opt.h, gguf.h, and from b12891 src/llama-ext.h and
+      tools/mtmd/mtmd.h   (vendored; the snapshot is the source of truth for
       every signature and every struct layout in the binding)
-          -> src/CodeBrix.Ollama.ModelRunner/Native/ - 57 of its 68 files:
+          -> src/CodeBrix.Ollama.ModelRunner/Native/ - 69 of its 85 files:
              the struct layouts, the enum values and the function
              declarations, transcribed by hand into C# structs, enums and
              LibraryImport declarations. Declarations, not implementation: no
              llama.cpp or ggml algorithm is re-implemented in managed code.
+             The binding was moved from b10221 to b12891 on 2026-11-30 (new
+             struct sizes, enum members and two sampler signatures), and
+             gained the libmtmd declarations (eight files naming
+             tools/mtmd/mtmd.h) and the extended batch API
+             (NativeMethods.BatchExt.cs, naming include/llama.h and
+             src/llama-ext.h) for the Qwen3-TTS driver.
+      tools/mtmd/mtmd-helper-gen.cpp@b12891   (vendored)
+          -> Drivers/Qwen3Tts/Qwen3TtsSpeechDriver.cs - the order in which
+             upstream's Qwen3-TTS pipeline (qwen3tts_gen_audio_pipeline) drives
+             libmtmd's code predictor and audio decoder, which the driver calls
+             through the binding rather than through that helper, because the
+             helper cannot build the publisher's VoiceDesign prompt (entry 24)
+          -> Drivers/Qwen3Tts/Qwen3TtsLanguages.cs - the language-code table
+             (tts_lang_codes)
+      conversion/qwen3tts.py@b12887   (not vendored)
+          -> Drivers/Qwen3Tts/Qwen3TtsVocabulary.cs - the layout of the codec
+             vocabulary the converted model carries. (Its marker names tag
+             b12887 where every other b12891-era marker names b12891; the
+             converter file is the one ModelManager ports at b12891 below.)
       common/json-schema-to-grammar.cpp   (not vendored)
           -> Grammar/JsonSchemaConverter.cs, GrammarBuiltinRule.cs,
              GrammarTrieNode.cs, JsonSchemaGrammar.cs - a port of the schema
@@ -304,9 +457,16 @@ WHAT THE MANAGED CODE TAKES FROM UPSTREAM, BEYOND THE SNAPSHOT
              Convert/Architectures/LlamaArchitecture.cs,
              Convert/Architectures/LlamaTensorNameMap.cs,
              Convert/Architectures/HuggingFaceConfig.cs,
+             Convert/Architectures/Llama3RopeScaling.cs (added 2026-11-30: the
+             Llama 3 rotary frequency factors, as LlamaModel's
+             generate_extra_tensors computes them),
              Convert/Metadata/ModelIdComponents.cs,
              Convert/Metadata/ModelMetadata.cs,
              Convert/Tokenizers/Gpt2BpeTokenizerExport.cs,
+             Convert/Tokenizers/TokenizerJson.cs and
+             Convert/Tokenizers/TokenizerJsonBpeTokenizerExport.cs (added
+             2026-11-30: a byte-level BPE vocabulary read from a
+             tokenizer.json, as vocab.py and base.py read one),
              Convert/Tokenizers/SentencePieceTokenizerExport.cs,
              Convert/Tokenizers/SentencePieceModel.cs,
              Convert/Tokenizers/SentencePiecePiece.cs,
@@ -338,14 +498,40 @@ WHAT THE MANAGED CODE TAKES FROM UPSTREAM, BEYOND THE SNAPSHOT
              repository to produce the checked-in GGUF files under
              tests/CodeBrix.Ollama.ModelManager.Tests/Convert/Fixtures/, whose
              own README.txt and oracle-converter.patch record how.
+      conversion/qwen3tts.py, conversion/base.py, gguf-py/gguf/
+      tensor_mapping.py and gguf-py/gguf/metadata.py, at b12891   (not
+      vendored; read 2026-11-30)
+          -> src/CodeBrix.Ollama.ModelManager/Convert/Qwen3Tts/
+             Qwen3TtsBackbone.cs, Qwen3TtsConfig.cs, Qwen3TtsConversion.cs,
+             Qwen3TtsProjector.cs, Qwen3TtsTensorPlan.cs and
+             Qwen3TtsTextProjectionFold.cs - the conversion of a Qwen3-TTS
+             checkpoint into upstream's two files, the talker (architecture
+             qwen3tts) and the projector that carries the code predictor and
+             the audio decoder: which tensors go where under which names, the
+             text-projection fold, the snake-activation parameters it
+             precomputes, and the metadata keys both files carry. The seventh
+             file in that folder, TorchSingleExp.cs, is SLEEF's (entry 26).
+          -> two b12891 additions to files of the row above:
+             Convert/Tokenizers/Gpt2BpeTokenizerExport.cs (base.py: the qwen2
+             pre-tokenizer name for the Qwen2 tokenizer class, and added
+             tokens listed only in tokenizer_config.json) and
+             Convert/Metadata/ModelMetadata.cs (metadata.py: the
+             general.sampling.* keys taken from generation_config.json).
 
 MODIFICATIONS MADE DURING THE MANAGED PORT
     - The C# drops C++ idioms and nullable annotations for this repository's
       conventions, and C++ error returns and negative status codes became this
       library's exception types (ModelRunnerException and its subclasses).
-    - The 36 functions llama.h marks DEPRECATED are deliberately not bound,
-      and llama_opt_params' optimizer-parameter callback is bound as an opaque
-      pointer because ggml-opt.h itself is not bound.
+    - The 36 functions llama.h marked DEPRECATED at b10221 were deliberately
+      not bound (upstream has since removed them), and llama_opt_params'
+      optimizer-parameter callback is bound as an opaque pointer because
+      ggml-opt.h itself is not bound. At b12891 the header marks five other
+      functions DEPRECATED - llama_batch_get_one, llama_batch_init,
+      llama_batch_free, llama_encode and llama_decode - in favour of an
+      extended batch API. They are still exported and unchanged, so the
+      binding keeps them and the engine keeps calling them; the extended API
+      is bound beside them only for the Qwen3-TTS driver, which feeds rows of
+      embeddings rather than token ids.
     - The converter refuses a remote $ref - one pointing at another document
       over http - rather than fetching it, because converting a schema does no
       I/O; it guards every JSON value kind and raises GrammarException instead
@@ -356,7 +542,11 @@ MODIFICATIONS MADE DURING THE MANAGED PORT
       the penalty samplers run over the full vocabulary before truncation, as
       llama.h's own comment advises, and only generated tokens are fed to
       them, so penalties see less history than llama.cpp's main program gives
-      them.
+      them. The token-level path the speech drivers use (added 2026-11-30)
+      may let the penalty see the prompt as well, and offers a second order,
+      transformers' (entry 17), beside this one. A RepeatLastN of -1 is now
+      turned into the context length before it reaches llama.cpp, which reads
+      a negative window as nought.
     - The conversion port reads FILES where the Python reads a loaded
       transformers model. It therefore fills in for itself the two model-class
       defaults the Python gets for free (the head width and the key-value head
@@ -398,6 +588,23 @@ MODIFICATIONS MADE DURING THE MANAGED PORT
       on, in the same way a reader of any documented file format relies on its
       layout. The values the port then derives from those fields - which piece
       kind becomes which GGUF token type - are the Python's, above.
+    - From 2026-11-30 the port also covers the Qwen3-TTS architecture and a
+      byte-level BPE tokenizer.json, and differs from the Python in these
+      ways, each on purpose: the tokenizer.json road names its pre-tokenizer
+      from what the file DECLARES, where the Python hashes the tokenizer's
+      output on a test string (which needs the tokenizers library), and the
+      vocab.json road names the qwen2 pre-tokenizer from the tokenizer class
+      for the same reason; an added token whose stated identifier differs from
+      the one it would be given is refused rather than accepted; every rotary
+      scaling type but llama3 is refused by name, "default" included, which
+      the Python treats as unscaled; and a LlamaModel checkpoint with llama3
+      scaling is converted, where the Python at b10221 fails on it. The
+      Qwen3-TTS conversion computes its single-precision exponentials with
+      SLEEF's function (entry 26) so that the folded parameters match the
+      Python's output bit for bit; compared with ggml-org's own published
+      conversion of the Base checkpoint, 310 of the talker's 311 tensors were
+      byte-identical, the last differing in about 0.04% of its values by one
+      bfloat16 unit from summation order.
 
 ----- llama.cpp licence (MIT), reproduced verbatim from LICENSE -----
 
@@ -443,18 +650,22 @@ with the respective copyright line.)
 Project:    llama.cpp's ggml-sycl backend (Intel oneAPI / SYCL GPU support)
             and ggml-openvino backend, contributed to ggml by Intel
 Authors:    Intel Corporation; Codeplay Software Ltd. (two files, jointly)
-Licences:   ggml/src/ggml-sycl/* (37 files) carry TWO headers each: an MIT
-            header (Intel, SPDX MIT) AND "Part of the LLVM Project, under the
-            Apache License v2.0 with LLVM Exceptions" (SPDX
-            Apache-2.0 WITH LLVM-exception) - the files began as adaptations
-            of LLVM's SYCL compatibility headers.
-            ggml/src/ggml-openvino/openvino/frontend.h and
-            ggml/src/ggml-openvino/openvino/rt_info/weightless_caching_attributes.hpp
-            (2 files) carry a plain Apache-2.0 SPDX header (Intel Corporation,
-            2018-2024 / 2018-2026).
+Licences:   In the b12891 snapshot, 35 files under ggml/src/ggml-sycl/ (34,
+            and one in its dpct/ folder; there were 37 at b10221) carry TWO
+            headers each: an MIT header (Intel, SPDX MIT) AND "Part of the
+            LLVM Project, under the Apache License v2.0 with LLVM Exceptions"
+            (SPDX Apache-2.0 WITH LLVM-exception) - the files began as
+            adaptations of LLVM's SYCL compatibility headers.
+            Nine files under ggml/src/ggml-openvino/openvino/ (there were two
+            at b10221) carry a plain Apache-2.0 SPDX header (Intel
+            Corporation, 2018-2024, 2018-2026 or 2026): frontend.h,
+            rt_info/weightless_caching_attributes.hpp,
+            pass/mark_dequantization_subgraph.h, and in op/
+            gather_matmul.hpp, gated_delta_net.hpp, moe_compressed.hpp,
+            recurrent_cache_update.hpp, selective_ssm.hpp and ssm_scan.cpp.
 Covers:     llama-native-tools/llama.cpp/ggml/src/ggml-sycl/**
-            llama-native-tools/llama.cpp/ggml/src/ggml-openvino/openvino/frontend.h
-            llama-native-tools/llama.cpp/ggml/src/ggml-openvino/openvino/rt_info/weightless_caching_attributes.hpp
+            llama-native-tools/llama.cpp/ggml/src/ggml-openvino/openvino/ -
+            the nine files named above
 
 WHAT WAS INCORPORATED
     The files as upstream llama.cpp ships them, unmodified, as part of the
@@ -1869,6 +2080,32 @@ MODIFICATIONS, and there are four worth stating:
     single_word set is refused by the name of the rule rather than tokenized a
     different way from the way it was trained.
 
+ALSO FROM transformers, FROM 2026-11-30: THE GENERATION CODE'S ORDER. Two files
+of the speech work take the order in which transformers' generate applies its
+logits processors, and the rule of each, so that a sampled token is drawn the
+way the publisher's own Python draws it. Their markers name the project
+("huggingface/transformers generation/..."), and the versions are the ones the
+markers record:
+
+    generation/logits_process.py@v4.57.3
+        -> src/CodeBrix.Ollama.ModelRunner/Drivers/Qwen3Tts/Qwen3TtsSampler.cs
+           the repetition-penalty, minimum-length, suppress-tokens,
+           temperature, top-k and top-p processors, as the Qwen3-TTS talker's
+           generate applies them (with entry 24)
+    generation/utils.py@v4.57.1
+        -> src/CodeBrix.Ollama.ModelRunner/Engine/EngineSamplerChain.Tokens.cs
+           the processor ORDER only - penalties, then temperature, top-k,
+           top-p, min-p and typical - which the token-level path can give the
+           native sampler chain instead of the engine's own order (Maya1 uses
+           it). The stages themselves are llama.cpp's samplers.
+
+One more file is written to Hugging Face's behaviour and carries no marker,
+because nothing in it is a port of a file: ModelRunner's
+Tokenizers/SentencePieceBpeTokenizer.cs, the reader of the byte-fallback BPE
+tokenizer.json the VoxCPM2 driver uses, applies merges the way the tokenizers
+library's documented BPE model does. Its expected outputs were checked against
+two independent re-implementations, not against that library (entry 23).
+
 WHAT IS NOT FROM transformers: everything else under Tokenizers/ and everything
 under Drivers/CausalLm/, which is this repository's own.
 
@@ -1904,14 +2141,22 @@ other entries are checked differently, and each is a one-line grep from the
 repository root:
 
   entry 1  grep -rl "was previously: ggml-org/llama.cpp" src/   and
-           grep -rl "was previously: .*@b10221" src/  (entry 1 covers TWO
+           grep -rl "was previously: .*@b10221" src/   and
+           grep -rl "was previously: .*@b1289" src/  (entry 1 covers TWO
            ports and its markers are written in two spellings - the binding
            names the project, the checkpoint conversion names the path and the
-           tag - so BOTH greps are needed to compile its list. The second
-           finds twenty files: nineteen under ModelManager and one under
-           CodeBrix.Ollama.Core, Tokenizers/Gpt2MergeTable.cs, which is the
-           merges reading that moved into the shared project when the codec
-           did and is named in entry 1's scope table where it now lives)
+           tag - so all three greps are needed to compile its list. On
+           2026-12-01 the first finds 78 files: 69 under ModelRunner/Native/,
+           the four Grammar/ files, EngineSamplerChain.cs, CausalLmSampler.cs
+           and three Drivers/Qwen3Tts/ files. The second finds 23: 22 under
+           ModelManager and one under CodeBrix.Ollama.Core,
+           Tokenizers/Gpt2MergeTable.cs, which is the merges reading that
+           moved into the shared project when the codec did and is named in
+           entry 1's scope table where it now lives. The third finds ten:
+           the six Convert/Qwen3Tts/ conversion files, Gpt2BpeTokenizerExport.cs
+           and ModelMetadata.cs in ModelManager, and two of the three
+           Drivers/Qwen3Tts/ files above; the third of those,
+           Qwen3TtsVocabulary.cs, names @b12887)
   entry 3  grep -rl "was previously: ollama/ollama" src/
   entry 4  grep -rl "was previously: LLamaSharp" src/
   entry 5  grep -rl "was previously: golang/go" src/
@@ -1923,8 +2168,34 @@ repository root:
            ModelRunner/Midi/ carries a marker, and that is the point of the
            MIDI.py paragraph in entry 16)
   entry 17 grep -rl "was previously: src/transformers/" src/  (three files, all
-           under ModelRunner/Tokenizers/; the other two files in that folder
-           carry no marker and that is correct)
+           under ModelRunner/Tokenizers/; the other files in that folder carry
+           no marker and that is correct) and
+           grep -rl "was previously: huggingface/transformers" src/  (two
+           files: Qwen3TtsSampler.cs and EngineSamplerChain.Tokens.cs)
+  entry 21 nothing to grep: no managed file ports these libraries. One
+           ModelRunner file, Parsing/CompactJson.cs, carries a marker naming
+           nlohmann/json "serializer dump() semantics (reference only)": it
+           writes compact JSON with the same escaping nlohmann's dump()
+           uses, because llama.cpp's schema converter (entry 1) builds its
+           grammar literals that way, and copies none of its code
+  entry 22 grep -rl "was previously: .*snac/" src/  (nine files: eight under
+           ModelManager/Export/Snac/ and Drivers/Snac/SnacDecoder.cs)
+  entry 23 grep -rl "was previously: .*voxcpm/" src/  (fourteen files: six
+           under ModelManager/Export/VoxCpm2/ and eight under
+           ModelRunner/Drivers/VoxCpm2/)
+  entry 24 grep -rl "was previously: .*Qwen3-TTS" src/  (seven files, all
+           under ModelRunner/Drivers/Qwen3Tts/)
+  entry 25 grep -rl "was previously: maya-research/maya1" src/  (five files,
+           all of ModelRunner/Drivers/Maya1/)
+  entry 26 grep -rl "was previously: SLEEF" src/  (one file,
+           ModelManager/Convert/Qwen3Tts/TorchSingleExp.cs)
+
+Entries 18 to 20 name their sources in their own text (the markers say
+"microsoft/muzic" and "transformers/models/bert/tokenization_bert.py"). Two
+markers name no third party at all and need no entry: NativeLibraryLoader.cs
+names CodeBrix.VideoPlayback.Dav1d, another library of the CodeBrix family,
+and NativeMethods.CodeBrix.cs names this repository's own
+llama-native-tools/wrapper/codebrix_llama.c.
 
 Each list must match that entry's scope table exactly, in both directions:
 a marked file missing from a table, or a table naming a file that no longer
@@ -1935,49 +2206,61 @@ checked against tests/CodeBrix.Ollama.ModelRunner.Tests/Fixtures/Jinja/
 SOURCES.txt, which records the repository, file, commit and licence of every
 fixture beside it.)
 
-On 2026-09-15 the vendored snapshot was inventoried mechanically, not by
-reading around in it. The snapshot holds 1,468 files (1,467 from upstream plus
-the added UPSTREAM.txt); 59 of them carry a copyright notice.
+On 2026-12-01 the b12891 snapshot was inventoried mechanically, not by
+reading around in it, with the same five steps that inventoried the b10221
+snapshot on 2026-09-15 (which then held 1,468 files, 59 of them with a
+copyright notice). The snapshot holds 2,107 files (2,106 from upstream plus
+the added UPSTREAM.txt); 71 of them carry a copyright notice.
 
 STEP 1 - every distinct notice, with a count:
 
     cd llama-native-tools/llama.cpp
     grep -rhI -o 'Copyright[^"]\{0,90\}' . | sort | uniq -c | sort -rn
 
-  Eleven distinct notice lines naming seven holders: The ggml authors, Intel
-  Corporation (three year ranges), Codeplay Software Ltd., Arm Limited,
-  Mozilla Foundation, and Jeffrey Quesnelle and Bowen Peng. Every one is
-  listed in entry 1 (MIT) and, for Intel and Codeplay, entry 2 as well.
+  Twenty-three distinct notice lines. In llama.cpp and ggml: The ggml
+  authors, Intel Corporation (five year ranges), Codeplay Software Ltd., Arm
+  Limited and/or its affiliates (two forms), Mozilla Foundation, and Jeffrey
+  Quesnelle and Bowen Peng - every one listed in entry 1 (MIT) and, for Intel
+  and Codeplay, entry 2 as well. In vendor/: David Reid (miniaudio), Sean
+  Barrett (stb_image), Yann Collet (xxHash, two forms), William Casarin
+  (rotate-bits), and in nlohmann/json.hpp Niels Lohmann (the one notice that
+  repeats, 48 times), Evan Nemerson, Florian Loitsch (two forms), Bjoern
+  Hoehrmann (two forms) and The Abseil Authors - every one in entry 21.
 
 STEP 2 - which files carry a licence grant that is NOT MIT's "Permission is
 hereby granted, free of charge":
 
-    grep -rlI -E 'Apache License|Licensed under the Apache' .      -> 37 files, all ggml/src/ggml-sycl/
+    grep -rlI -E 'Apache License|Licensed under the Apache' .      -> 36 files: 35 ggml/src/ggml-sycl/ and vendor/nlohmann/json.hpp
     grep -rhI -o 'SPDX-License-Identifier: *[A-Za-z0-9.+ -]*' . | sort | uniq -c
-                                                                  -> 42 MIT, 39 Apache-2.0
+                                                                  -> 88 MIT, 35 Apache-2.0 WITH LLVM-exception, 9 Apache-2.0
     grep -rlI 'SPDX-License-Identifier: Apache-2.0' . | grep -v ggml-sycl
-                                                                  -> the 2 ggml-openvino files
-    grep -rlI 'Redistribution and use in source and binary forms' .   -> nothing (no BSD)
+                                                                  -> the 9 ggml-openvino files
+    grep -rlI 'Redistribution and use in source and binary forms' .   -> vendor/hash/xxhash/ (3 files; BSD-2-Clause)
     grep -rlI 'Permission to use, copy, modify' .                     -> nothing (no ISC)
     grep -rlI -E 'GNU General Public|Lesser General Public|Mozilla Public' .
                                                                   -> nothing (no copyleft)
     grep -rlI 'Boost Software License' .                              -> nothing
 
-  The 37 ggml-sycl files with Apache text all ALSO carry an MIT header (the
-  42 MIT SPDX tags = 37 sycl + 4 kleidiai + ggml/include/ggml-sycl.h). Every
-  Apache-tagged file is in a backend this package never compiles -> entry 2.
+  The 35 ggml-sycl files with Apache text all ALSO carry an MIT header. The
+  88 MIT SPDX tags are those 35, the 4 kleidiai files, ggml/include/
+  ggml-sycl.h and 48 in vendor/nlohmann/. Every Apache-tagged file of
+  llama.cpp's own is in a backend this package never compiles -> entry 2;
+  json.hpp's Apache mention is the Abseil lines it carries, and json.hpp is
+  not compiled either -> entry 21. xxHash is compiled -> entry 21.
 
 STEP 3 - words that look like other licences but are not:
 
     grep -rnI -i -E 'public domain|unlicense|CC0' .
 
-  One real hit: src/llama-sampler.cpp line 3032, a comment saying the DRY
-  sampler's Z-algorithm loop is "adapted from the public domain
-  implementation" at https://github.com/ivanyu/string-algorithms - public
-  domain code carrying no licence obligation, credited by upstream in the
-  comment, and covered here by the llama.cpp MIT licence as upstream ships
-  it. Every other hit is a hexadecimal constant containing "cc0" or an
-  identifier containing "acc0"; none is a licence statement.
+  In llama.cpp's own code, one real hit: src/llama-sampler.cpp line 3451, a
+  comment saying the DRY sampler's Z-algorithm loop is "adapted from the
+  public domain implementation" at https://github.com/ivanyu/string-algorithms
+  - public domain code carrying no licence obligation, credited by upstream
+  in the comment, and covered here by the llama.cpp MIT licence as upstream
+  ships it. In vendor/, the public-domain statements of miniaudio,
+  stb_image, SHA-1, SHA-256 and subprocess.h - entry 21. Every other hit is
+  a hexadecimal constant containing "cc0" or an identifier containing
+  "acc0"; none is a licence statement.
 
 STEP 4 - inline credits that are not file headers:
 
@@ -1985,10 +2268,10 @@ STEP 4 - inline credits that are not file headers:
 
   Four hits, all the YaRN routine (Quesnelle and Peng) - listed in entry 1.
 
-STEP 5 - what is NOT there. No BSD, ISC, GPL, LGPL, MPL or Boost text anywhere
-in the snapshot; no NOTICE file; no bundled third-party library sources (the
-upstream vendor/ folder - cpp-httplib, miniaudio, nlohmann/json, stb, BoringSSL
-- was deliberately not copied, and nothing in the subset includes it).
+STEP 5 - what is NOT there. No ISC, GPL, LGPL, MPL or Boost text anywhere in
+the snapshot, and no NOTICE file. The only bundled third-party library
+sources are the ones in vendor/ that entry 21 lists; vendor/cpp-httplib/,
+used only by common/, was deliberately not copied.
 
 Re-run steps 1 to 5 after any change to what is vendored, and update this file
 to match. An entry that is out of date is worse than no entry, because it looks
@@ -2115,6 +2398,747 @@ and x86_64/FgemmKernelFma3Common.h was read during MuseCoco/BERT performance wor
 ModelRunner/Onnx/OnnxMatrixGemm.cs is a managed AVX2/FMA implementation with
 portable dispatch guards, bounded temporary panels and FP32 accumulators.
 No native assembly or additional native library was copied or shipped.
+
+
+================================================================================
+21. The third-party libraries in the snapshot's vendor/ folder  (what libmtmd
+    compiles or carries, from b12891; public domain, MIT-0, MIT and
+    BSD-2-Clause)
+================================================================================
+
+Vendored:   llama-native-tools/llama.cpp/vendor/ - copied with the rest of the
+            b12891 snapshot (entry 1), unmodified, exactly as upstream
+            llama.cpp carries them; vendor/cpp-httplib/ was left out
+Compiled:   into the b12891 native libraries (osx-arm64 and osx-x64 as of
+            2026-12-01; the five Linux and Windows libraries when they are
+            rebuilt), as libmtmd's private link dependencies: miniaudio,
+            stb_image and the vendor-hash archive. NOT compiled: subprocess.h
+            and nlohmann/json.
+
+WHAT IS HERE, FILE BY FILE
+
+    vendor/miniaudio/miniaudio.h
+        miniaudio v0.11.26 (2026-10-31), David Reid. Public domain (the
+        Unlicense) or MIT No Attribution, whichever the user prefers.
+        COMPILED: the audio-file decoders libmtmd's helpers read WAV, FLAC
+        and MP3 with (miniaudio's built-in dr_wav, dr_flac and dr_mp3), built
+        without device input or output. ModelRunner never hands libmtmd an
+        audio file: the Qwen3-TTS driver writes audio, it does not read it.
+    vendor/stb/stb_image.h
+        stb_image v2.34, Sean Barrett and contributors. MIT or public domain
+        (the Unlicense), whichever the user prefers. COMPILED: libmtmd's image
+        decoder, which ModelRunner never calls either.
+    vendor/hash/xxhash/  (xxhash.c, xxhash.h, LICENSE)
+        xxHash 0.8.3, Yann Collet. BSD-2-Clause. COMPILED into vendor-hash.
+    vendor/hash/sha1/  (sha1.c, sha1.h)
+        SHA-1 in C, Steve Reid. Public domain. COMPILED into vendor-hash.
+    vendor/hash/sha256/  (sha256.c, sha256.h, LICENSE)
+        SHA-256, Igor Pavlov (2010-06-11), based on public-domain code from
+        Wei Dai's Crypto++ library. Public domain. COMPILED into vendor-hash.
+    vendor/hash/rotate-bits/  (rotate-bits.h, LICENSE.md)
+        rotate-bits, William Casarin (2021). MIT. COMPILED: a header the
+        SHA-256 code includes.
+    vendor/hash/hash.cpp, hash.h, and every CMakeLists.txt under vendor/
+        llama.cpp's own glue, under entry 1's MIT licence.
+    vendor/sheredom/subprocess.h
+        subprocess.h (https://github.com/sheredom/subprocess.h). Public domain
+        (the Unlicense). NOT COMPILED: only the ffmpeg video helper uses it,
+        and the build leaves that out (entry 1).
+    vendor/nlohmann/json.hpp, json_fwd.hpp  (and json-deep-nesting.patch)
+        JSON for Modern C++ 3.12.0, Niels Lohmann. MIT. NOT COMPILED: the
+        vendored CMake configures it as a header-only interface target that
+        nothing compiled here includes. json.hpp also carries, each part
+        tagged MIT in the file, Evan Nemerson's Hedley macros, Florian
+        Loitsch's Grisu2 number formatting and Bjoern Hoehrmann's UTF-8
+        decoder, and a few lines it states are from Google's Abseil under the
+        Apache License 2.0 (entry 2's text). json-deep-nesting.patch is
+        upstream llama.cpp's record of a fix it backported into json.hpp.
+
+MODIFICATIONS
+    None. The files are as upstream llama.cpp vendors them.
+
+----- miniaudio licence, reproduced verbatim from the end of miniaudio.h -----
+
+This software is available as a choice of the following licenses. Choose
+whichever you prefer.
+
+===============================================================================
+ALTERNATIVE 1 - Public Domain (www.unlicense.org)
+===============================================================================
+This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or distribute this
+software, either in source code form or as a compiled binary, for any purpose,
+commercial or non-commercial, and by any means.
+
+In jurisdictions that recognize copyright laws, the author or authors of this
+software dedicate any and all copyright interest in the software to the public
+domain. We make this dedication for the benefit of the public at large and to
+the detriment of our heirs and successors. We intend this dedication to be an
+overt act of relinquishment in perpetuity of all present and future rights to
+this software under copyright law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+For more information, please refer to <http://unlicense.org/>
+
+===============================================================================
+ALTERNATIVE 2 - MIT No Attribution
+===============================================================================
+Copyright 2026 David Reid
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----- stb_image licence, reproduced verbatim from the end of stb_image.h -----
+
+------------------------------------------------------------------------------
+This software is available under 2 licenses -- choose whichever you prefer.
+------------------------------------------------------------------------------
+ALTERNATIVE A - MIT License
+Copyright (c) 2017 Sean Barrett
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+------------------------------------------------------------------------------
+ALTERNATIVE B - Public Domain (www.unlicense.org)
+This is free and unencumbered software released into the public domain.
+Anyone is free to copy, modify, publish, use, compile, sell, or distribute this
+software, either in source code form or as a compiled binary, for any purpose,
+commercial or non-commercial, and by any means.
+In jurisdictions that recognize copyright laws, the author or authors of this
+software dedicate any and all copyright interest in the software to the public
+domain. We make this dedication for the benefit of the public at large and to
+the detriment of our heirs and successors. We intend this dedication to be an
+overt act of relinquishment in perpetuity of all present and future rights to
+this software under copyright law.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+------------------------------------------------------------------------------
+
+----- xxHash licence (BSD-2-Clause), reproduced verbatim from
+      vendor/hash/xxhash/LICENSE -----
+
+xxHash Library
+Copyright (c) 2012-2021 Yann Collet
+All rights reserved.
+
+BSD 2-Clause License (https://www.opensource.org/licenses/bsd-license.php)
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice, this
+  list of conditions and the following disclaimer in the documentation and/or
+  other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+----- SHA-1 and SHA-256: the public-domain statements, reproduced verbatim
+      from the heads of sha1.c and sha256.c -----
+
+/*
+SHA-1 in C
+By Steve Reid <steve@edmweb.com>
+100% Public Domain
+
+/* Crypto/Sha256.c -- SHA-256 Hash
+2010-06-11 : Igor Pavlov : Public domain
+This code is based on public domain code from Wei Dai's Crypto++ library. */
+
+----- rotate-bits licence (MIT), reproduced verbatim from
+      vendor/hash/rotate-bits/LICENSE.md -----
+
+MIT License
+
+Copyright (c) 2021 William Casarin <jb55@jb55.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----- subprocess.h licence (the Unlicense), reproduced verbatim from the head
+      of subprocess.h -----
+
+   This is free and unencumbered software released into the public domain.
+
+   Anyone is free to copy, modify, publish, use, compile, sell, or
+   distribute this software, either in source code form or as a compiled
+   binary, for any purpose, commercial or non-commercial, and by any
+   means.
+
+   In jurisdictions that recognize copyright laws, the author or authors
+   of this software dedicate any and all copyright interest in the
+   software to the public domain. We make this dedication for the benefit
+   of the public at large and to the detriment of our heirs and
+   successors. We intend this dedication to be an overt act of
+   relinquishment in perpetuity of all present and future rights to this
+   software under copyright law.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+   IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+   OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+   ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+   OTHER DEALINGS IN THE SOFTWARE.
+
+   For more information, please refer to <http://unlicense.org/>
+
+----- nlohmann/json licence (MIT), reproduced verbatim from LICENSE.MIT at
+      the project's tag v3.12.0 -----
+
+MIT License
+
+Copyright (c) 2013-2025 Niels Lohmann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+================================================================================
+22. Hubert Siuzdak / Descript - SNAC, the multi-scale neural audio codec  (the
+    decoder ModelManager exports and ModelRunner runs, MIT)
+================================================================================
+
+Project:        https://github.com/hubertsiuzdak/snac
+                    commit 8f79a718 (the code the ports were written from)
+Model:          https://huggingface.co/hubertsiuzdak/snac_24khz
+                    commit d73ad176a12188fcf4f360ba3bf2c2fbbe8f58ec (MIT, as
+                    the Hub states it; downloaded at run time, never in this
+                    repository)
+Licence:        MIT (the repository's LICENSE file, which names two holders)
+
+WHAT WAS TAKEN
+    The STRUCTURE of SNAC's decoder, by hand, into C#: how a model's
+    config.json becomes its layers, which checkpoint tensor feeds which
+    operation, the order of the decoder blocks, the residual units and the
+    Snake activation, the weight-normalized convolutions, and how the residual
+    vector quantizer turns codes back into a latent (from_codes). ModelManager
+    builds an ONNX graph of the decoder from the publisher's own checkpoint
+    with it, and ModelRunner runs that graph to turn Maya1's codes into audio.
+    Nothing of the project is vendored, downloaded, executed or referenced as
+    a package, and no weights are in this repository.
+
+SCOPE - the files that carry the marker ("snac/<file>.py@8f79a718", or
+"hubertsiuzdak/snac snac/snac.py@8f79a718" in ModelRunner):
+
+    src/CodeBrix.Ollama.ModelManager/Export/Snac/
+      SnacDecoderConfig.cs           snac.py   (the constructor's arguments)
+      SnacDecoderLayout.cs           snac.py, layers.py, vq.py
+      SnacDecoderGraphBuilder.cs     snac.py, layers.py, vq.py
+      SnacDecoderBlockLayout.cs      layers.py (DecoderBlock)
+      SnacResidualUnitLayout.cs      layers.py (ResidualUnit)
+      SnacSnakeLayout.cs             layers.py (Snake1d)
+      SnacConvLayout.cs              layers.py, vq.py (WNConv1d and the
+                                     quantizers' projections)
+      SnacQuantizerLayout.cs         vq.py     (from_codes)
+    src/CodeBrix.Ollama.ModelRunner/Drivers/Snac/
+      SnacDecoder.cs                 snac.py   (SNAC.decode, as an exported
+                                     graph)
+
+    The other eight files of Export/Snac/ and the other two of Drivers/Snac/
+    carry no marker: the checkpoint plan and reader, the weight-norm fold, the
+    export and its metadata file, and the bundle reader are this
+    repository's own. In the test projects,
+    tests/CodeBrix.Ollama.EndToEnd.Tests/Infrastructure/SnacReferenceDecoder.cs
+    is a second, independent reading of layers.py and vq.py - a plain
+    double-precision decoder the exported graph is held to - and
+    SyntheticSnacCheckpoint.cs there makes small checkpoints named the way
+    layers.py names its modules.
+
+MODIFICATIONS
+    * Only the decoder is exported; the encoder is not.
+    * Weight normalization is folded into plain weights at export, and the
+      Snake activation's reciprocal is computed once at export.
+    * The decoder's noise blocks draw random noise inside the forward pass in
+      the original; here the noise is an INPUT of the graph, so that a run is
+      repeatable from a seed.
+    * A model with local attention (a non-null attn_window_size: the 32 kHz
+      and 44 kHz models) is refused, and only single precision is written.
+
+----- SNAC licence (MIT), reproduced verbatim from LICENSE at commit
+      8f79a718 -----
+
+MIT License
+
+Copyright (c) 2023, Descript
+Copyright (c) 2024, Hubert Siuzdak
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+================================================================================
+23. OpenBMB - VoxCPM  (the VoxCPM2 model structure ModelManager exports and the
+    inference loop ModelRunner's driver ports, Apache-2.0)
+================================================================================
+
+Project:        https://github.com/OpenBMB/VoxCPM
+                    commit 300e4260 (ModelManager's markers write the commit
+                    300e4260, ModelRunner's 300e426: the same commit)
+Model:          https://huggingface.co/openbmb/VoxCPM2
+                    commit 7936080b41163874f38610f46f438e2c0757f9fd
+                    (Apache-2.0, as the Hub states it; downloaded at run time)
+Licence:        Apache License 2.0 (the repository's LICENSE; its appendix
+                names "Copyright OpenBMB"). No NOTICE file at that commit.
+
+WHAT WAS TAKEN
+    The model's STRUCTURE and its INFERENCE LOOP, by hand, into C#.
+    ModelManager reads the publisher's own checkpoint (model.safetensors and
+    audiovae.pth) and writes seven ONNX graphs - the text embedding, the two
+    transformer stacks, the local encoder, the local diffusion transformer,
+    the small heads and the audio VAE's decoder - from the module definitions
+    below. ModelRunner's driver runs those graphs in the order the
+    publisher's generate runs its modules: the prompt text, the patch loop,
+    the flow-matching sampler with classifier-free guidance, the stop head,
+    the retry on a bad case, and the audio decoding. Nothing of the project
+    is vendored, downloaded, executed or referenced as a package; the
+    tokenization_voxcpm2.py the model repository carries is never copied or
+    run; and no weights are in this repository.
+
+SCOPE - the files that carry the marker:
+
+    src/CodeBrix.Ollama.ModelManager/Export/VoxCpm2/  (src/voxcpm/...@300e4260)
+      VoxCpm2Config.cs                  model/voxcpm2.py (VoxCPMConfig),
+                                        modules/minicpm4/config.py,
+                                        modules/audiovae/audio_vae_v2.py
+                                        (AudioVAEConfig)
+      VoxCpm2ModelLayout.cs             model/voxcpm2.py (VoxCPM2Model
+                                        .__init__), modules/minicpm4/model.py,
+                                        modules/locenc/local_encoder.py,
+                                        modules/locdit/local_dit_v2.py
+      VoxCpm2TransformerGraphBuilder.cs the same, and
+                                        modules/layers/scalar_quantization_
+                                        layer.py
+      VoxCpm2Rope.cs                    modules/minicpm4/model.py
+                                        (MiniCPMLongRoPE),
+                                        modules/locdit/local_dit_v2.py
+                                        (SinusoidalPosEmb)
+      VoxCpm2AudioVaeLayout.cs          modules/audiovae/audio_vae_v2.py
+      VoxCpm2AudioVaeGraphBuilder.cs    modules/audiovae/audio_vae_v2.py
+    src/CodeBrix.Ollama.ModelRunner/Drivers/VoxCpm2/  ("OpenBMB/VoxCPM
+    src/voxcpm/...@300e426")
+      VoxCpm2SpeechDriver.cs            core.py (VoxCPM._generate, voice
+                                        design)
+      VoxCpm2Settings.cs                core.py (_generate's defaults),
+                                        model/voxcpm2.py
+      VoxCpm2Prompt.cs                  cli.py (build_final_text), core.py
+      VoxCpm2TextTokenizer.cs           model/utils.py
+                                        (mask_multichar_chinese_tokens)
+      VoxCpm2Generator.cs               model/voxcpm2.py
+                                        (_generate_with_prompt_cache,
+                                        _inference)
+      VoxCpm2GraphNetwork.cs            model/voxcpm2.py (_inference)
+      VoxCpm2FlowSampler.cs             modules/locdit/unified_cfm.py
+                                        (UnifiedCFM.forward, solve_euler)
+      VoxCpm2AudioDecoder.cs            model/voxcpm2.py (the latent
+                                        rearrangement and decode)
+
+    The other nine files of Export/VoxCpm2/ (the checkpoint plan, the
+    weights reader, the eight-bit block quantizer, the graph writer, the
+    export and its metadata file) and the other eight of Drivers/VoxCpm2/
+    (the bundle reader, the graph contract and the state) carry no marker:
+    they are this repository's own.
+
+    ONE COPIED DATA FILE, in the test project only:
+    tests/CodeBrix.Ollama.ModelRunner.Tests/Fixtures/VoxCpm2/tokenizer.json
+    and tokenizer_config.json are REDUCED copies of openbmb/VoxCPM2's own
+    files at the model commit above - cut down to the tokens and merges the
+    ten texts of vectors.json need - so that the tokenizer is tested offline.
+    vectors.json beside them was worked out by two independent
+    re-implementations written for this repository, not by the publisher's
+    tokenizer, and is provisional; voxcpm2.json is the export's own metadata
+    file, this repository's format.
+
+MODIFICATIONS
+    * The modules are exported as ONNX graphs and the loop is managed code;
+      the attention is written as the contributed GroupQueryAttention
+      operator, the two local stacks without the causal mask.
+    * The four transformer stacks' linear layers may be stored as eight-bit
+      block-quantized weights (the "int8" precision) instead of the
+      checkpoint's bfloat16.
+    * Only voice design is ported. The audio VAE's ENCODER, which voice
+      cloning needs, is not exported, and nothing of the reference-audio
+      path is ported.
+    * Audio longer than 200 latent frames is decoded in chunks with 21 frames
+      of left context, which matched a whole decode to within 3.7e-8.
+    * The noise is drawn by this repository's own seeded generator
+      (xoshiro256** and Box-Muller), so a seed repeats a run exactly but does
+      not reproduce the publisher's PyTorch output.
+    * Configurations the port does not cover - mup, rotary scaling other than
+      LongRoPE, the diffusion transformer's mean mode, and others the export
+      names - are refused by name rather than converted approximately.
+
+----- VoxCPM licence (Apache-2.0) -----
+
+    The Apache License, Version 2.0 is reproduced verbatim in entry 2 and is
+    not repeated here. Its obligations are met as entry 17 describes for
+    transformers: the licence text is entry 2's; the changes are the
+    MODIFICATIONS above and the per-file markers under SCOPE; the upstream
+    files carry no per-file notice to retain; and there is no NOTICE file.
+
+
+================================================================================
+24. Alibaba Cloud / the Qwen team - Qwen3-TTS  (the reference generation code
+    ModelRunner's Qwen3-TTS driver ports, Apache-2.0)
+================================================================================
+
+Project:        https://github.com/QwenLM/Qwen3-TTS
+                    commit 022e286
+Model:          https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
+                    commit 5ecdb67327fd37bb2e042aab12ff7391903235d3
+                    (Apache-2.0, as the Hub states it; downloaded at run time)
+Licence:        Apache License 2.0 (the repository's LICENSE; its appendix
+                names "Copyright 2026 Alibaba Cloud"). No NOTICE file at that
+                commit.
+
+WHAT WAS TAKEN
+    The publisher's GENERATION LOOP, by hand, into C#: how the VoiceDesign
+    prompt is laid out (the instruction, the text and the codec control
+    rows), how the talker's codec tokens are sampled and when the end of
+    speech may be drawn, and which checkpoint holds a speaker encoder. Plus
+    the published defaults and codec token numbers from the model
+    repository's generation_config.json and config.json. The models' own
+    computation runs in llama.cpp's libmtmd (entry 1); ModelManager's
+    Qwen3-TTS conversion is a port of llama.cpp's converter (entry 1), not
+    of this project. Nothing of the project is vendored, downloaded, executed
+    or referenced as a package.
+
+SCOPE - the files of src/CodeBrix.Ollama.ModelRunner/Drivers/Qwen3Tts/ that
+carry the marker:
+
+    Qwen3TtsPrompt.cs             qwen_tts/core/models/modeling_qwen3_tts.py
+                                  (Qwen3TTSForConditionalGeneration.generate)
+                                  and qwen_tts/inference/qwen3_tts_model.py
+                                  (_build_assistant_text,
+                                  _build_instruct_text)
+    Qwen3TtsSpeechDriver.cs       modeling_qwen3_tts.py (generate, the
+                                  talker's forward), with entry 1's
+                                  mtmd-helper-gen.cpp
+    Qwen3TtsSampler.cs            modeling_qwen3_tts.py (generate's sampling
+                                  settings), with entry 17's logits_process.py
+    Qwen3TtsSettings.cs           the VoiceDesign model's
+                                  generation_config.json@5ecdb67, and
+                                  modeling_qwen3_tts.py (generate)
+    Qwen3TtsVariant.cs            modeling_qwen3_tts.py (a speaker encoder
+                                  only for tts_model_type "base")
+    Qwen3TtsLanguages.cs          qwen3_tts_model.py (language validation),
+                                  with entry 1's mtmd-helper-gen.cpp
+    Qwen3TtsVocabulary.cs         the VoiceDesign model's
+                                  config.json@5ecdb67 (the codec token
+                                  numbers), with entry 1's qwen3tts.py
+
+    Qwen3TtsRow.cs and Qwen3TtsNative.cs carry no marker: they are this
+    repository's own.
+
+MODIFICATIONS
+    * The talker's codec tokens are sampled in C# over the valid codec
+      numbers only; the code predictor and the audio decoder run in libmtmd,
+      whose code predictor draws from its own generator, so a seed repeats a
+      run exactly but does not reproduce the publisher's PyTorch output.
+    * The audio is decoded in windows of 72 frames.
+    * The Base checkpoint is run only without a reference voice, as a check
+      of the shared path; the CustomVoice checkpoint is refused.
+
+----- Qwen3-TTS licence (Apache-2.0) -----
+
+    The Apache License, Version 2.0 is reproduced verbatim in entry 2 and is
+    not repeated here; its obligations are met as for entry 23.
+
+
+================================================================================
+25. Maya Research - Maya1  (the reference inference on the model card that
+    ModelRunner's Maya1 driver ports, Apache-2.0)
+================================================================================
+
+Model:          https://huggingface.co/maya-research/maya1
+                    commit b1b9b38ca9decbfcfd6c98ea93dd502bfd0f9572 (README.md,
+                    the model card); token numbers checked against its
+                    tokenizer_config.json at 9ba3f6f
+Licence:        Apache License 2.0, as the model card's metadata and the Hub
+                state it. The repository carries no LICENSE or NOTICE file of
+                its own.
+
+WHAT WAS TAKEN
+    The model card's reference inference code, by hand, into C#: how the
+    prompt is framed around the voice description and the text, the
+    generate call's sampling settings, how the generated tokens are cut into
+    frames of seven SNAC codes and unpacked into SNAC's three levels, and the
+    token numbers that mark the start and end of speech. The model's own
+    computation runs in llama.cpp (entry 1) and SNAC's decoder (entry 22).
+    Nothing is vendored, downloaded, executed or referenced as a package, and
+    no weights are in this repository.
+
+SCOPE - the files of src/CodeBrix.Ollama.ModelRunner/Drivers/Maya1/, all five
+of which carry the marker ("maya-research/maya1 README.md@b1b9b38"):
+
+    Maya1Prompt.cs                build_prompt and the tokenization call
+    Maya1Settings.cs              the model.generate call
+    Maya1Frames.cs                extract_snac_codes and unpack_snac_from_7
+    Maya1SpeechDriver.cs          the reference inference as a whole
+    Maya1Vocabulary.cs            the token numbers (and
+                                  tokenizer_config.json@9ba3f6f)
+
+MODIFICATIONS
+    * Sampling runs in llama.cpp's sampler chain in transformers' order
+      (entry 17). Top-k keeps exactly k candidates where transformers keeps
+      ties, and the random numbers are llama.cpp's, not PyTorch's.
+    * Generation stops only on the end-of-speech token, not on the
+      end-of-turn token the converted model also marks as an end.
+    * A double quotation mark in a voice description becomes a single one,
+      because the prompt quotes the description; the extra beginning-of-text
+      token the publisher's older code fed is an option, off by default.
+
+----- Maya1 licence (Apache-2.0) -----
+
+    The Apache License, Version 2.0 is reproduced verbatim in entry 2 and is
+    not repeated here; its obligations are met as for entry 23.
+
+
+================================================================================
+26. SLEEF - the single-precision exponential  (ported so that a conversion
+    matches PyTorch's arithmetic bit for bit, Boost Software License 1.0; and
+    PyTorch, read, not copied)
+================================================================================
+
+Project:        SLEEF - SIMD Library for Evaluating Elementary Functions
+Source URL:     https://github.com/shibatch/sleef
+File:           src/libm/sleefsimdsp.c, the function xexpf (the 1.0-ULP
+                single-precision exponential)
+Copyright:      "Copyright Naoki Shibata and contributors 2010 - 2025." (the
+                file's header on the project's main branch, read 2026-12-01)
+Licence:        Boost Software License, Version 1.0
+
+WHAT WAS TAKEN
+    The ALGORITHM and its CONSTANTS, by hand, into
+    src/CodeBrix.Ollama.ModelManager/Convert/Qwen3Tts/TorchSingleExp.cs
+    (marker: "SLEEF sleefsimdsp.c xexpf"): the reduction by a split ln 2, the
+    degree-six polynomial and its coefficients, the scaling by a power of two
+    in two halves, and the limits below and above which the answer is nought
+    and infinity. It exists because PyTorch's vectorized CPU kernels compute
+    exp and silu with this function, and a correctly rounded exponential
+    differs from it in the last bit for about one value in ten: with it, every
+    snake-activation parameter the Qwen3-TTS conversion precomputes matches
+    llama.cpp's own conversion (run in PyTorch) bit for bit. Nothing of SLEEF
+    is vendored, compiled, shipped as source of its own, or referenced as a
+    package.
+
+THE BOOST LICENCE'S CONDITION. The licence asks that its statement and the
+copyright notices travel with every copy and derivative work in SOURCE form
+(object code is exempt). This entry carries both, below, beside the ported
+file's marker naming SLEEF; the compiled library in the package is object
+code.
+
+PyTorch (https://github.com/pytorch/pytorch) was READ, NOT COPIED: which
+function its CPU kernels call for a single-precision exp was established by
+reading it, and nothing of its code is in this repository. Its licence, a
+BSD-3-Clause-style text, is reproduced below for the same reason entry 4
+reproduces LLamaSharp's.
+
+----- SLEEF licence (Boost Software License 1.0), reproduced verbatim from
+      LICENSE.txt on the project's main branch -----
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+----- PyTorch licence (BSD-3-Clause style), reproduced from LICENSE on the
+      project's main branch, read 2026-12-01 -----
+
+From PyTorch:
+
+Copyright (c) 2016-     Facebook, Inc            (Adam Paszke)
+Copyright (c) 2014-     Facebook, Inc            (Soumith Chintala)
+Copyright (c) 2011-2014 Idiap Research Institute (Ronan Collobert)
+Copyright (c) 2012-2014 Deepmind Technologies    (Koray Kavukcuoglu)
+Copyright (c) 2011-2012 NEC Laboratories America (Koray Kavukcuoglu)
+Copyright (c) 2011-2013 NYU                      (Clement Farabet)
+Copyright (c) 2006-2010 NEC Laboratories America (Ronan Collobert, Leon Bottou, Iain Melvin, Jason Weston)
+Copyright (c) 2006      Idiap Research Institute (Samy Bengio)
+Copyright (c) 2001-2004 Idiap Research Institute (Ronan Collobert, Samy Bengio, Johnny Mariethoz)
+
+From Caffe2:
+
+Copyright (c) 2016-present, Facebook Inc. All rights reserved.
+
+All contributions by Facebook:
+Copyright (c) 2016 Facebook Inc.
+
+All contributions by Google:
+Copyright (c) 2015 Google Inc.
+All rights reserved.
+
+All contributions by Yangqing Jia:
+Copyright (c) 2015 Yangqing Jia
+All rights reserved.
+
+All contributions by Kakao Brain:
+Copyright 2019-2020 Kakao Brain
+
+All contributions by Cruise LLC:
+Copyright (c) 2022 Cruise LLC.
+All rights reserved.
+
+All contributions by Tri Dao:
+Copyright (c) 2024 Tri Dao.
+All rights reserved.
+
+All contributions by Arm:
+Copyright (c) 2021, 2023-2025 Arm Limited and/or its affiliates
+
+All contributions from Caffe:
+Copyright(c) 2013, 2014, 2015, the respective contributors
+All rights reserved.
+
+All other contributions:
+Copyright(c) 2015, 2016 the respective contributors
+All rights reserved.
+
+Caffe2 uses a copyright model similar to Caffe: each contributor holds
+copyright over their contributions to Caffe2. The project versioning records
+all such contribution and copyright details. If a contributor wants to further
+mark their specific copyright on a particular contribution, they should
+indicate their copyright solely in the commit message of the change when it is
+committed.
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+3. Neither the names of Facebook, Deepmind Technologies, NYU, NEC Laboratories America
+   and IDIAP Research Institute nor the names of its contributors may be
+   used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 

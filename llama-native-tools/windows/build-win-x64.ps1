@@ -94,6 +94,8 @@ $buildInfo = "llama.cpp $($pins['LLAMA_TAG']) ($($pins['LLAMA_COMMIT'])) | ggml 
 Invoke-WrapperBuild -WrapperDir $wrapperDir -ScratchDir $scratchDir -BuildDir $BuildRoot -Rid $rid -BuildInfo $buildInfo `
                     -CmakeOptions $pins['LLAMA_CMAKE_OPTIONS'] -ArchOptions $pins['LLAMA_CMAKE_OPTIONS_X64']
 Copy-Item -LiteralPath (Join-Path $scratchDir 'include\llama.h') -Destination (Join-Path $BuildRoot 'llama-source-header.h') -Force
+Copy-Item -LiteralPath (Join-Path $scratchDir 'tools\mtmd\mtmd.h') -Destination (Join-Path $BuildRoot 'mtmd-source-header.h') -Force
+Copy-Item -LiteralPath (Join-Path $scratchDir 'tools\mtmd\mtmd-helper.h') -Destination (Join-Path $BuildRoot 'mtmd-helper-source-header.h') -Force
 Write-Host ''
 
 # ---------------------------------------------------------------------------------------------

@@ -1,0 +1,137 @@
+002-qwen3tts-subtalker-temperature.patch - apply the sampling temperature in
+Qwen3-TTS's code predictor (the "subtalker")
+================================================================================
+WHAT IT FIXES
+  Qwen3-TTS samples the 15 acoustic codes of every frame with its code
+  predictor at subtalker_temperature 0.9, top-k 50, top-p 1.0
+  (generation_config.json of every Qwen3-TTS checkpoint; the reference applies
+  it with transformers' TemperatureLogitsWarper before top-k/top-p:
+  QwenLM/Qwen3-TTS qwen_tts/core/models/modeling_qwen3_tts.py, the
+  code_predictor.generate call). libmtmd's on-graph sampler takes top-k and
+  top-p but never the temperature: mtmd_gen_inp_default() sets temp = 0.9 for
+  QWEN3TTS_GEN with "TODO: handle this on graph", mtmd.cpp passes it to the
+  sub-context, and mtmd-graph.cpp drops it when it builds the graph - so every
+  acoustic code was drawn at temperature 1.0.
+
+  The graph now divides the code predictor's logits by temp before top-k/top-p
+  (one ggml_scale per acoustic group, always present - at 1.0 when temp <= 0 -
+  so a GEN_CODE call and a GEN_WAV call, whose temp is 0, keep building the
+  same graph topology). temp <= 0 applies no temperature, which is what every
+  call did before this patch. code_gen's new parameter defaults to 1.0 and is
+  read only by prefill()/step(), which only Qwen3-TTS uses; drama3, fish-s2,
+  moshi and music3 share code_gen for other members and are untouched.
+
+  Consequence for upstream's own helper (mtmd-helper-gen.cpp, llama-tts): it
+  starts every GEN_CODE call from mtmd_gen_inp_default(), so it now samples
+  the acoustic codes at 0.9 as the reference does.
+
+PLATFORMS   all seven RIDs. CPU and Metal: ggml_scale is supported everywhere.
+UPSTREAM    none filed; the TODO is upstream's own (mtmd.cpp,
+            mtmd_gen_inp_default, PROJECTOR_TYPE_QWEN3TTS_GEN).
+DROP WHEN   the vendored snapshot applies mtmd_gen_inp::temp in the qwen3tts
+            graph (models/qwen3tts-gen.cpp code_gen::prefill/step).
+ADDED       2026-12-01, for the Qwen3-TTS VoiceDesign driver (llama.cpp b12891).
+================================================================================
+--- a/tools/mtmd/models/models.h
++++ b/tools/mtmd/models/models.h
+@@ -436,8 +436,8 @@
+ };
+ 
+ struct mtmd_graph_qwen3tts_gen : mtmd_graph {
+-    mtmd_graph_qwen3tts_gen(mtmd_subcontext * ctx, const mtmd_image_f32 & img, mtmd_subctx_gen_process gen_process, int top_k, float top_p)
+-        : mtmd_graph(ctx, img), gen_process(gen_process), top_k(top_k), top_p(top_p) {}
++    mtmd_graph_qwen3tts_gen(mtmd_subcontext * ctx, const mtmd_image_f32 & img, mtmd_subctx_gen_process gen_process, int top_k, float top_p, float temp)
++        : mtmd_graph(ctx, img), gen_process(gen_process), top_k(top_k), top_p(top_p), temp(temp) {}
+     ggml_cgraph * build() override;
+ 
+     // MTMD_SUBCTX_GEN_PROCESS_TOKENIZE: reference clip -> codes and their talker input rows
+@@ -459,18 +459,23 @@
+     // sampling params, fixed at graph-build time (GEN_CODE only)
+     int   top_k;
+     float top_p;
++    float temp; // subtalker_temperature; <= 0 applies none (1.0)
+ 
+     //
+     // code_gen: backbone hidden state + sampled code0 -> 16 RVQ codes
+     // MTP-style code predictor, one token per codebook
+     //
+     struct code_gen : mtmd_graph {
+-        code_gen(const mtmd_graph & parent, int top_k, float top_p)
+-            : mtmd_graph(parent), top_k(top_k), top_p(top_p) {}
++        code_gen(const mtmd_graph & parent, int top_k, float top_p, float temp = 1.0f)
++            : mtmd_graph(parent), top_k(top_k), top_p(top_p), temp(temp) {}
+         ggml_cgraph * build() override { GGML_ABORT("call prefill()/step() instead"); }
+ 
+         int   top_k;
+         float top_p;
++        float temp; // used by prefill()/step() only, the other models scale their logits themselves
++
++        // logits / temp, before top-k/top-p like the reference's TemperatureLogitsWarper
++        ggml_tensor * apply_temp(ggml_tensor * logits) const;
+ 
+         ggml_tensor * cache_set(ggml_tensor * cache, int row_idx, ggml_tensor * value) const;
+         ggml_tensor * do_sampling(ggml_tensor * logits, ggml_tensor * inp_rand) const;
+--- a/tools/mtmd/models/qwen3tts-gen.cpp
++++ b/tools/mtmd/models/qwen3tts-gen.cpp
+@@ -67,6 +67,11 @@
+     return idx;
+ }
+ 
++// always one node, even at 1.0, so the GEN_CODE and GEN_WAV calls (whose temp is 0) build the same topology
++ggml_tensor * mtmd_graph_qwen3tts_gen::code_gen::apply_temp(ggml_tensor * logits) const {
++    return ggml_scale(ctx0, logits, temp > 0.0f ? 1.0f / temp : 1.0f);
++}
++
+ // returns a new cache with row row_idx set to value
+ ggml_tensor * mtmd_graph_qwen3tts_gen::code_gen::cache_set(ggml_tensor * cache, int row_idx, ggml_tensor * value) const {
+     const int64_t n_embd  = cache->ne[0];
+@@ -229,7 +234,7 @@
+         ggml_tensor * head_g = ggml_view_2d(ctx0, head_w, head_w->ne[0], head_w->ne[1], head_w->nb[1], 0); // lm_head[0]
+         ggml_tensor * logits = ggml_mul_mat(ctx0, head_g, cur);
+ 
+-        ggml_tensor * sampled = do_sampling(logits, inp_rand);
++        ggml_tensor * sampled = do_sampling(apply_temp(logits), inp_rand);
+         out_code_cache = cache_set(out_code_cache, 1, sampled);
+     }
+ }
+@@ -285,7 +290,7 @@
+     ggml_tensor * logits = ggml_mul_mat(ctx0, head_g, cur);
+     cb(logits, "step_logits", step_idx);
+ 
+-    ggml_tensor * sampled = do_sampling(logits, inp_rand);
++    ggml_tensor * sampled = do_sampling(apply_temp(logits), inp_rand);
+     cb(sampled, "step_sampled", step_idx);
+ 
+     return cache_set(out_code_cache, pos, sampled);
+@@ -780,7 +785,7 @@
+         v_cache[il] = ggml_fill(ctx0, ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, d_head * n_head_kv, n_kv_pad), 0.0f);
+     }
+ 
+-    code_gen cg(*this, top_k, top_p);
++    code_gen cg(*this, top_k, top_p, temp);
+ 
+     ggml_tensor * out_code_cache = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, 1, n_codes);
+     out_code_cache = cg.cache_set(out_code_cache, 0, code0);
+--- a/tools/mtmd/mtmd-graph.cpp
++++ b/tools/mtmd/mtmd-graph.cpp
+@@ -1134,7 +1134,8 @@
+                 const auto  gen_process = params ? params->gen_process : MTMD_SUBCTX_GEN_PROCESS_GEN_CODE;
+                 const int   top_k = params ? params->top_k : 50;
+                 const float top_p = params ? params->top_p : 1.0f;
+-                builder = std::make_unique<mtmd_graph_qwen3tts_gen>(ctx, img, gen_process, top_k, top_p);
++                const float temp  = params ? params->temp  : 1.0f;
++                builder = std::make_unique<mtmd_graph_qwen3tts_gen>(ctx, img, gen_process, top_k, top_p, temp);
+             } break;
+         case PROJECTOR_TYPE_SOPRANO:
+             {
+--- a/tools/mtmd/mtmd.cpp
++++ b/tools/mtmd/mtmd.cpp
+@@ -3359,7 +3359,7 @@
+             // https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/blob/main/generation_config.json
+             inp.top_k = 50;
+             inp.top_p = 1.0f;
+-            inp.temp  = 0.9f; // TODO: handle this on graph
++            inp.temp  = 0.9f; // subtalker_temperature, applied on the graph
+             break;
+         case PROJECTOR_TYPE_POCKETTTS_GEN:
+             // https://github.com/kyutai-labs/pocket-tts/blob/main/pocket_tts/default_parameters.py

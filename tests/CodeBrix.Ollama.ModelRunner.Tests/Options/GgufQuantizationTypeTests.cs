@@ -62,8 +62,9 @@ public sealed class GgufQuantizationTypeTests
             Pair(GgufQuantizationType.Q2_0, LlamaFtype.MostlyQ2_0)
         };
 
-    /// <summary>The two native file types the public enumeration deliberately leaves out.</summary>
-    private static readonly LlamaFtype[] NotExposed = { LlamaFtype.MostlyNvfp4, LlamaFtype.Guessed };
+    /// <summary>The three native file types the public enumeration deliberately leaves out.</summary>
+    private static readonly LlamaFtype[] NotExposed =
+        { LlamaFtype.MostlyNvfp4, LlamaFtype.MostlyF8E4M3, LlamaFtype.Guessed };
 
     /// <summary>Every public member carries the number of the native member it stands for.</summary>
     [Fact]
@@ -100,18 +101,20 @@ public sealed class GgufQuantizationTypeTests
     }
 
     /// <summary>
-    /// The public enumeration is exactly the native one minus the two members that are not file types a
+    /// The public enumeration is exactly the native one minus the three members that are not file types a
     /// caller can ask the engine to write.
     /// </summary>
     /// <remarks>
-    /// <c>Guessed</c> is what the engine records when a file does not say what it is, and NVFP4 is a type its
-    /// quantizer has no mapping for at the vendored commit: asked for either, the native call refuses with
-    /// "invalid output file type". They are left out for that reason and not by oversight, which is what this
-    /// test says. A new type appearing in the engine's enumeration fails here until it is either exposed or
-    /// listed beside those two.
+    /// <c>Guessed</c> is what the engine records when a file does not say what it is, and NVFP4 and F8_E4M3
+    /// are types its quantizer has no mapping for at the vendored commit (b12891: the loader recognises both
+    /// in a file it reads, but <c>llama_model_quantize</c>'s file-type switch has no case for either): asked
+    /// for any of the three, the native call refuses with "invalid output file type". They are left out for
+    /// that reason and not by oversight, which is what this test says. A new type appearing in the engine's
+    /// enumeration fails here until it is either exposed or listed beside those three - which is how F8_E4M3,
+    /// new at b12891, was caught.
     /// </remarks>
     [Fact]
-    public void The_public_types_are_the_engines_types_minus_the_two_that_cannot_be_written()
+    public void The_public_types_are_the_engines_types_minus_the_three_that_cannot_be_written()
     {
         //Arrange
         var publicValues = new HashSet<int>();

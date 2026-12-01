@@ -20,6 +20,11 @@ namespace CodeBrix.Ollama.ModelManager; //was previously: conversion/llama.py@b1
 /// projections out interleaved by head rather than split in halves, so the rows are shuffled on the way in -
 /// and the same shuffle is applied to the query and key biases when a checkpoint has them.
 /// </para>
+/// <para>
+/// Scaled rotary embedding is converted in exactly one form, Llama 3's, which adds no key and instead adds a
+/// tensor the checkpoint does not hold - see <see cref="Llama3RopeScaling"/>. Every other form is refused by
+/// name.
+/// </para>
 /// </remarks>
 internal sealed class LlamaArchitecture
 {
@@ -96,7 +101,7 @@ internal sealed class LlamaArchitecture
 
         HeadCount = headCount;
         HeadCountKv = config.TryGetInt64(HeadCountKvKeys, out long kv) ? kv : headCount;
-        RequireNoRopeScaling(config);
+        RopeScaling = ReadRopeScaling();
     }
 
     /// <summary>How many transformer blocks the model has.</summary>
@@ -107,6 +112,41 @@ internal sealed class LlamaArchitecture
 
     /// <summary>How many key and value heads the model has; the same as the head count unless it is grouped.</summary>
     internal long HeadCountKv { get; }
+
+    /// <summary>
+    /// The Llama 3 scaling of the rotary embedding, when the configuration asks for it; <see langword="null"/>
+    /// when the rotary embedding is unscaled.
+    /// </summary>
+    internal Llama3RopeScaling RopeScaling { get; }
+
+    /// <summary>
+    /// The tensors the conversion writes that the checkpoint does not hold, in the order the engine's converter
+    /// writes them - which is before every tensor the checkpoint does hold.
+    /// </summary>
+    /// <returns>The generated tensors; empty when there are none.</returns>
+    /// <remarks>
+    /// There is one today: <c>rope_freqs.weight</c>, the per-frequency factors of Llama 3 rotary scaling. It is
+    /// one-dimensional, so it is written as 32-bit floats whatever the file type. Its name is the engine's own
+    /// and is written as it stands, whatever the checkpoint's architecture entry says: the engine's converter
+    /// runs a generated tensor through the same renaming as a checkpoint tensor, and for a checkpoint that
+    /// declares <c>LlamaModel</c> that renaming prefixes a name its table then does not know, which stops that
+    /// converter outright rather than writing anything.
+    /// </remarks>
+    internal IReadOnlyList<GgufWriterTensor> GetGeneratedTensors()
+    {
+        var generated = new List<GgufWriterTensor>();
+        if (RopeScaling == null)
+        {
+            return generated;
+        }
+
+        byte[] factors = RopeScaling.ComputeFactorBytes();
+        generated.Add(new GgufWriterTensor(Llama3RopeScaling.TensorName, GgufTensorType.F32,
+            new long[] { RopeScaling.FactorCount }, factors.Length,
+            (destination, cancellationToken) =>
+                destination.WriteAsync(factors, 0, factors.Length, cancellationToken)));
+        return generated;
+    }
 
     /// <summary>Whether a checkpoint tensor is one the converter drops rather than writes.</summary>
     /// <param name="name">The checkpoint's name for the tensor.</param>
@@ -292,19 +332,94 @@ internal sealed class LlamaArchitecture
         return _config.TryGetDouble(RopeThetaKeys, out value);
     }
 
-    private static void RequireNoRopeScaling(HuggingFaceConfig config)
+    /// <summary>
+    /// Reads the rotary scaling the configuration asks for: nothing, Llama 3 scaling, or a refusal naming what
+    /// it asked for instead.
+    /// </summary>
+    /// <returns>The Llama 3 scaling, or <see langword="null"/> when the rotary embedding is unscaled.</returns>
+    /// <exception cref="NotSupportedException">
+    /// The configuration asks for a scaling this version does not write.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// Two readings are taken, and both have to agree. The first is the engine converter's own: the rotary
+    /// parameters are <c>rope_parameters</c> when the configuration has that key and <c>rope_scaling</c> when it
+    /// does not, the <c>full_attention</c> entry inside them when there is one, and the model-level values are
+    /// mirrored into them only when there is not. The second is the broader one this version has always applied
+    /// - a rope type in either place, under either spelling of the key - and it is kept as a net: a scaling the
+    /// engine's reading would pass over while the configuration plainly declares it is refused rather than
+    /// quietly converted unscaled.
+    /// </para>
+    /// <para>
+    /// Every scaling other than Llama 3 is refused. Linear and YaRN scaling write keys of their own and the rest
+    /// need the engine to know more than a file of this version says, and a file that quietly lacked any of that
+    /// would load and be wrong.
+    /// </para>
+    /// </remarks>
+    private Llama3RopeScaling ReadRopeScaling()
     {
-        string ropeType = config.GetNestedString("rope_parameters", "rope_type")
-            ?? config.GetNestedString("rope_scaling", "rope_type")
-            ?? config.GetNestedString("rope_parameters", "type")
-            ?? config.GetNestedString("rope_scaling", "type");
-        if (ropeType == null)
+        string declared = _config.GetNestedString("rope_parameters", "rope_type")
+            ?? _config.GetNestedString("rope_scaling", "rope_type")
+            ?? _config.GetNestedString("rope_parameters", "type")
+            ?? _config.GetNestedString("rope_scaling", "type");
+
+        HuggingFaceConfig parameters = GetRopeParameters(out bool mirrored);
+        string effective = parameters == null
+            ? null
+            : parameters.GetString("rope_type") ?? (mirrored ? parameters.GetString("type") : null);
+        if (effective == null && declared == null)
         {
-            return;
+            return null;
         }
 
-        throw new NotSupportedException("The checkpoint's config.json asks for the rope scaling \"" + ropeType +
-            "\". This version converts models whose rotary embedding is unscaled.");
+        string named = effective ?? declared;
+        if (!IsLlama3(named) || (declared != null && !IsLlama3(declared)))
+        {
+            throw new NotSupportedException("The checkpoint's config.json asks for the rope scaling \"" +
+                (IsLlama3(named) ? declared : named) + "\". This version converts models whose rotary embedding " +
+                "is unscaled or uses llama3 scaling.");
+        }
+
+        if (effective == null)
+        {
+            throw new NotSupportedException("The checkpoint's config.json declares the rope scaling \"" + declared +
+                "\" in rope_scaling, but its rope_parameters - which take precedence - declare none, so whether " +
+                "the model's rotary embedding is scaled cannot be decided from the files.");
+        }
+
+        double ropeTheta = parameters.TryGetDouble(new[] { "rope_theta" }, out double nestedTheta)
+            ? nestedTheta
+            : mirrored && _config.TryGetDouble(RopeThetaKeys, out double modelTheta)
+                ? modelTheta
+                : Llama3RopeScaling.DefaultRopeTheta;
+        double? originalContextLength = mirrored
+            && _config.TryGetDouble(new[] { "original_max_position_embeddings" }, out double context)
+                ? context
+                : null;
+        return Llama3RopeScaling.Read(parameters, ropeTheta, originalContextLength, GetRopeDimensionCount());
+    }
+
+    /// <summary>
+    /// The rotary parameters as the engine's converter finds them.
+    /// </summary>
+    /// <param name="mirrored">
+    /// Receives whether the model-level values stand in for what the parameters leave out, which they do unless
+    /// the parameters are split by attention kind.
+    /// </param>
+    /// <returns>The parameters, or <see langword="null"/> when the configuration has none.</returns>
+    private HuggingFaceConfig GetRopeParameters(out bool mirrored)
+    {
+        HuggingFaceConfig parameters = _config.Contains("rope_parameters")
+            ? _config.GetSection("rope_parameters")
+            : _config.GetSection("rope_scaling");
+        mirrored = parameters == null
+            || (!parameters.Contains("full_attention") && !parameters.Contains("sliding_attention"));
+        return parameters?.GetSection("full_attention") ?? parameters;
+    }
+
+    private static bool IsLlama3(string ropeType)
+    {
+        return string.Equals(ropeType, Llama3RopeScaling.RopeType, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsExpertGate(string mappedName)

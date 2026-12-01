@@ -2,9 +2,35 @@
 llama-native-tools/patches - local changes to the vendored llama.cpp source
 ================================================================================
 
-AS OF 2026-09-15 THIS FOLDER IS EMPTY. No patch is needed on the platform that
-has been built so far (osx-x64); the other six RIDs have not been built yet and
-may turn one up - if so it goes here, never into ../llama.cpp/.
+FROM 2026-12-01 THIS FOLDER HOLDS TWO PATCHES, both for the Qwen3-TTS
+VoiceDesign driver in CodeBrix.Ollama.ModelRunner (Jeremy's decision,
+2026-11-30: if VoiceDesign needs a llama.cpp patch, "write it and keep
+rolling"). Each file's header says what it fixes, where it applies, and when it
+can be dropped.
+
+  001-export-tok-embd-rows.patch
+      src/llama-ext.h: extern "C" around llama_model_get_tok_embd() and
+      llama_model_get_tok_embd_rows(). Upstream declares them LLAMA_API in a
+      C++ header, so their symbols were mangled and no export list took them.
+      The driver builds the talker's prompt rows - the reference's VoiceDesign
+      layout, which upstream's helper cannot build - from rows of the
+      token-embedding table, and reads them with _rows. Linkage only.
+
+  002-qwen3tts-subtalker-temperature.patch
+      tools/mtmd (models/models.h, models/qwen3tts-gen.cpp, mtmd-graph.cpp, and
+      a comment in mtmd.cpp): the Qwen3-TTS code predictor divides its logits
+      by mtmd_gen_inp::temp before top-k/top-p, as the reference's
+      subtalker_temperature (0.9) does. Upstream passed the value down and then
+      dropped it ("TODO: handle this on graph"), so every acoustic code was
+      drawn at 1.0.
+
+Both are applied by every platform's build. On 2026-12-01 they were applied and
+gated on osx-arm64 and osx-x64 (../BUILD-PROVENANCE.txt). The five Linux and
+Windows RIDs, still at b10221 and out of step, will apply them when they are
+rebuilt at b12891; the shared smoke test (../smoke-test.c) requires the two
+exported getters, so a build without patch 001 fails its gate. Before this, all
+seven RIDs were built from the b10221 snapshot (2026-09-15) and both macOS
+slices from the b12891 snapshot (2026-11-30) without any patch.
 
 WHY THE FOLDER EXISTS ANYWAY
 --------------------------------------------------------------------------------
@@ -39,4 +65,10 @@ HOW A PATCH WOULD BE USED
      affected RID) and in ../../THIRD-PARTY-NOTICES.txt (the "Modifications"
      line of the llama.cpp entry), because a patched binary is no longer plain
      upstream llama.cpp and the licence requires the change to be stated.
+
+     *** PENDING (2026-12-01): ../../THIRD-PARTY-NOTICES.txt has NOT yet been
+     updated for patches 001 and 002 - it is outside what the change that added
+     them was allowed to edit, and it still describes the b10221 snapshot
+     anyway (../llama.cpp/UPSTREAM.txt). Its llama.cpp "Modifications" line must
+     name both patches before a package is published. ***
 ================================================================================

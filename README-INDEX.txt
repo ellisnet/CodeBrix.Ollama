@@ -27,7 +27,10 @@ AGENT-README FILES (consumer documentation, one per NuGet package)
       managed interpreter inside the package that needs nothing installed at
       all: a raw tensors-in-tensors-out surface, a driver that generates MIDI
       music and streams the events as it writes them, and a driver that
-      generates text through the same interface contract.
+      generates text through the same interface contract. And it generates
+      SPEECH from text and a voice description - Maya1, Qwen3-TTS
+      VoiceDesign and VoxCPM2, across both roads, through one ISpeechModel
+      contract - and writes it as a WAV file.
   src/CodeBrix.Ollama.ModelManager/AGENT-README.txt
       CodeBrix.Ollama.ModelManager.MitLicenseForever - pulls models from the
       Ollama registry into a local store laid out exactly as Ollama's own,
@@ -38,7 +41,10 @@ AGENT-README FILES (consumer documentation, one per NuGet package)
       quantized copy of a GGUF model that a quantizer the application supplies
       writes, exports a
       model to ONNX and reduces the graphs it holds to smaller ones, keeping
-      each result in the same store with its provenance, lists, shows,
+      each result in the same store with its provenance, sets up the three
+      text-to-speech models ModelRunner runs from their publishers' original
+      files (two GGUF conversions and two managed ONNX exports, none of them
+      needing Python), lists, shows,
       copies, deletes and creates models from
       Modelfiles, reads GGUF metadata, and resolves a model name to the files
       on disk. Pure managed
@@ -56,8 +62,10 @@ MAINTAINER AND EXTRAS
       Samples, tools and other non-package content in this repository,
       including the probe console application the tests run as a child process
       to observe what a whole process does, the second, gated test executable
-      for the tests that need a real CPython, and the gated end-to-end project
-      where a model one package made is run by the other.
+      for the tests that need a real CPython, the gated end-to-end project
+      where a model one package made is run by the other (with its speech
+      model live tests), and samples/SpeechModelTester, the console
+      application that tests the text-to-speech models end to end.
 
 GENERAL
 -------

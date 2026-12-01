@@ -50,7 +50,18 @@ MODEL_FILE="$WORK/${TEST_VECTOR_MODEL}"
 EXPECTED_FILE="$WORK/${TEST_VECTOR_EXPECTED}"
 
 EXTRA_REQUIRED_SYMBOLS="ggml_backend_dev_count ggml_backend_dev_get ggml_backend_dev_name ggml_backend_dev_description ggml_backend_dev_type ggml_backend_dev_memory ggml_log_set gguf_init_from_file gguf_free gguf_get_n_kv gguf_get_key gguf_get_val_str gguf_get_n_tensors codebrix_llama_build_info codebrix_llama_rid"
-ALLOWED_EXPORT_PREFIXES="llama_ ggml_ gguf_ codebrix_llama_"
+# mtmd_ is libmtmd's C API (from 2026-11-30, llama.cpp b12891).
+ALLOWED_EXPORT_PREFIXES="llama_ ggml_ gguf_ mtmd_ codebrix_llama_"
+
+# Every MTMD_API function in one of libmtmd's two public headers. Only the extern "C" part is read
+# (the text before the first `} // extern "C"` line): each header ends with C++ declarations, one
+# of them MTMD_API (mtmd_get_memory_usage), whose name is mangled and therefore rightly not
+# exported. Same function as macos/build-common.sh.
+required_mtmd_symbols_from_header() {
+    awk '/^}[[:space:]]*\/\/[[:space:]]*extern "C"/ { exit } { print }' "$1" \
+        | grep -v -E '^\s*//' | tr '\n' ' ' \
+        | grep -oE 'MTMD_API[^;(]*\b(mtmd_[a-z0-9_]+) *\(' | grep -oE 'mtmd_[a-z0-9_]+ *\($' | tr -d ' (' | sort -u
+}
 
 echo "=============================================================================="
 echo " codebrix_llama (llama.cpp $LLAMA_TAG, $LLAMA_COMMIT) - $TARGET_RID"
@@ -198,9 +209,12 @@ case "$FILE_OUT" in
     *)              fail "architecture mismatch: expected '$WANT_ARCH', file says: $FILE_OUT" ;;
 esac
 
-# 5b. Required exports: every LLAMA_API function in the header the library was built from + extras.
+# 5b. Required exports: every LLAMA_API function in the header the library was built from, every
+#     MTMD_API function in the two mtmd headers, + extras.
 REQUIRED="$(grep -v -E '^\s*//' "$SCRATCH/include/llama.h" | tr '\n' ' ' \
     | grep -oE 'LLAMA_API[^;(]*\b(llama_[a-z0-9_]+) *\(' | grep -oE 'llama_[a-z0-9_]+ *\($' | tr -d ' (' | sort -u; \
+    required_mtmd_symbols_from_header "$SCRATCH/tools/mtmd/mtmd.h"; \
+    required_mtmd_symbols_from_header "$SCRATCH/tools/mtmd/mtmd-helper.h"; \
     printf '%s\n' $EXTRA_REQUIRED_SYMBOLS)"
 EXPORTS="$(nm -D --defined-only "$LIB" | awk '{print $3}')"
 MISSING=""
@@ -212,15 +226,15 @@ done
 if [ -n "$MISSING" ]; then
     fail "missing exports:$MISSING"
 else
-    pass "all $COUNT required symbols exported ($(printf '%s\n' "$REQUIRED" | grep -c '^llama_') from include/llama.h + extras)"
+    pass "all $COUNT required symbols exported ($(printf '%s\n' "$REQUIRED" | grep -c '^llama_') from include/llama.h + $(printf '%s\n' "$REQUIRED" | grep -c '^mtmd_') from tools/mtmd/mtmd.h and mtmd-helper.h + extras)"
 fi
 
-# 5c. No foreign exports - the version script must have kept the surface to the four prefixes.
+# 5c. No foreign exports - the version script must have kept the surface to the five prefixes.
 FOREIGN="$(printf '%s\n' "$EXPORTS" | grep -v -E "^($(printf '%s' "$ALLOWED_EXPORT_PREFIXES" | sed 's/ /|/g'))" || true)"
 if [ -n "$FOREIGN" ]; then
-    fail "exports outside the llama_/ggml_/gguf_/codebrix_llama_ surface: $(printf '%s\n' "$FOREIGN" | head -5 | tr '\n' ' ')..."
+    fail "exports outside the llama_/ggml_/gguf_/mtmd_/codebrix_llama_ surface: $(printf '%s\n' "$FOREIGN" | head -5 | tr '\n' ' ')..."
 else
-    pass "export surface is exactly llama_* / ggml_* / gguf_* / codebrix_llama_* ($(printf '%s\n' "$EXPORTS" | grep -c .) symbols)"
+    pass "export surface is exactly llama_* / ggml_* / gguf_* / mtmd_* / codebrix_llama_* ($(printf '%s\n' "$EXPORTS" | grep -c .) symbols)"
 fi
 
 # 5d. No dangling symbols, and only universal system libraries as dependencies. libstdc++ and

@@ -222,7 +222,8 @@ public sealed class NativeLibraryLoaderTests
         NativeRuntimeInfo info = ModelRunner.GetNativeRuntimeInfo();
 
         //Assert
-        info.BuildInfo.Should().Contain("815a2a59");
+        info.BuildInfo.Should().Contain("ce94c097");
+        info.BuildInfo.Should().Contain("b12891");
         info.RuntimeIdentifier.Should().Be(NativeLibraryLoader.RuntimeIdentifier);
         info.LoadedPath.Should().Contain(NativeLibraryLoader.NativeFileName);
     }

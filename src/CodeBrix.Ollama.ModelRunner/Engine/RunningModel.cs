@@ -31,7 +31,7 @@ namespace CodeBrix.Ollama.ModelRunner;
 /// decoded by that loop, and taken apart again by <see cref="ChatPipeline"/>.
 /// </para>
 /// </remarks>
-internal sealed class RunningModel : IRunningModel
+internal sealed partial class RunningModel : IRunningModel
 {
     private const int DisposeGateWaitMilliseconds = 30_000;
 
@@ -810,7 +810,7 @@ internal sealed class RunningModel : IRunningModel
                 TimeSpan promptDuration = clock.Elapsed;
 
                 chain = await worker
-                    .RunAsync(() => EngineSamplerChain.Create(vocab, settings.Sampling, grammar))
+                    .RunAsync(() => EngineSamplerChain.Create(vocab, settings.Sampling, grammar, contextLength))
                     .ConfigureAwait(false);
 
                 // The model owns the chain for as long as it exists, so that a Dispose that comes in the
@@ -1087,7 +1087,19 @@ internal sealed class RunningModel : IRunningModel
 
     private void DecodeOnWorker(CancellationToken cancellationToken)
     {
-        int result = NativeMethods.llama_decode(context, batch.Batch);
+        EndDecodeOnWorker(NativeMethods.llama_decode(context, batch.Batch), cancellationToken);
+    }
+
+    /// <summary>
+    /// Turns what a decode returned into the outcome the caller sees: nothing for success, and for anything
+    /// else the exception that explains it, after dropping whatever the failed decode left in the memory.
+    /// Shared by the token batch here and the extended batch of the embedding-row half
+    /// (<c>RunningModel.Rows.cs</c>), whose <c>llama_process</c> returns the same codes.
+    /// </summary>
+    /// <param name="result">The engine's return value.</param>
+    /// <param name="cancellationToken">The request's token, which an abort is reported as when it fired.</param>
+    private void EndDecodeOnWorker(int result, CancellationToken cancellationToken)
+    {
         if (result == 0) return;
 
         if (result == 2)
@@ -1348,6 +1360,10 @@ internal sealed class RunningModel : IRunningModel
 
     private void ReleaseOnWorker()
     {
+        // First of all: what a driver attached beside the model (a libmtmd context over it, say) may point
+        // into the model and the context, so it goes while both still exist. See RunningModel.Rows.cs.
+        ReleaseAttachmentsOnWorker();
+
         // Before the context: a chain left over from a request this disposal interrupted is freed here, and
         // freeing it is the only thing that returns its grammar's memory.
         EngineSamplerChain chain = Interlocked.Exchange(ref activeChain, null);

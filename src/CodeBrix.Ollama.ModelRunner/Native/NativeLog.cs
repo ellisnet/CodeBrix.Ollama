@@ -45,6 +45,7 @@ internal static unsafe class NativeLog
     private static Action<ModelRunnerLogLevel, string> handler;
     private static ModelRunnerLogLevel currentLevel = ModelRunnerLogLevel.Info;
     private static bool installed;
+    private static bool multimodalInstalled;
 
     /// <summary>The handler the engine's log lines are being sent to, or <see langword="null"/>.</summary>
     public static Action<ModelRunnerLogLevel, string> Handler
@@ -91,6 +92,27 @@ internal static unsafe class NativeLog
 
         NativeMethods.llama_log_set(&OnNativeLog, null);
         NativeMethods.ggml_log_set(&OnNativeLog, null);
+    }
+
+    /// <summary>
+    /// Routes libmtmd's own logger (and mtmd-helper's, which it sets as well) to the same callback, once.
+    /// </summary>
+    /// <remarks>
+    /// libmtmd keeps a logger of its own that writes to standard error until it is given one. It is set here
+    /// rather than in <see cref="Install"/>, by the first caller that is about to use libmtmd, because
+    /// <see cref="Install"/> runs before the loader has checked the library's build record - and a library
+    /// from before libmtmd was folded in has no such entry point, which would turn the loader's explanation
+    /// into an <see cref="EntryPointNotFoundException"/>.
+    /// </remarks>
+    public static void InstallMultimodal()
+    {
+        lock (Gate)
+        {
+            if (multimodalInstalled) return;
+            multimodalInstalled = true;
+        }
+
+        NativeMethods.mtmd_helper_log_set(&OnNativeLog, null);
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

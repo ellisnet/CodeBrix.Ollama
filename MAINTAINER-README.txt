@@ -50,8 +50,35 @@ ModelRunner loads a GGUF file and runs it in-process over a self-built
 llama.cpp engine bound through hand-written P/Invoke. An application uses the
 first to get a path and hands that path to the second.
 
-THE STATE OF THINGS, 2026-09-18
+THE STATE OF THINGS, 2026-12-01
 -------------------------------
+  * *** RELEASE BLOCKER, SINCE 2026-11-30: FIVE OF THE SEVEN SHIPPED NATIVES
+    ARE OUT OF STEP WITH THE MANAGED BINDING. *** The vendored llama.cpp moved
+    from b10221 to b12891 (commit ce94c097, with libmtmd) and the binding moved
+    with it; only osx-arm64 and osx-x64 were rebuilt. linux-x64, linux-arm64,
+    linux-riscv64, win-x64 and win-arm64 are still the b10221 builds, the
+    loader refuses them, and ModelRunner's GGUF road on those platforms fails
+    at load with a NativeLibraryException (the ONNX road needs no native and
+    is unaffected). NO ModelRunner PACKAGE MAY BE PUBLISHED until all
+    five are rebuilt WITH THE TWO PATCHES in llama-native-tools/patches/,
+    gated and adopted. BEFORE THE NEXT RELEASE (under PACKAGING AND
+    PUBLISHING) is the checklist; THE b12891 RE-VENDOR (under THE NATIVE
+    LIBRARIES) is the record.
+  * TEXT TO SPEECH, as of 2026-12-01, for three models converted from their
+    publishers' ORIGINAL files with nothing installed: Maya1 with the SNAC
+    24 kHz decoder, Qwen3-TTS 1.7B VoiceDesign, and VoxCPM2. ModelManager
+    gained the conversions and exports (a tokenizer.json road and llama3
+    rotary scaling for the GGUF conversion, a two-file Qwen3-TTS conversion,
+    and two MANAGED export routes, SnacDecoder and VoxCpm2, that need no
+    Python); ModelRunner gained a public speech contract (ISpeechModel) with
+    three drivers, a WAV writer, the ONNX Conv and ConvTranspose operators, a
+    token-level generation path and an embedding-row path on the GGUF road,
+    and a binding over libmtmd. It also fixed a sampler bug that is a PUBLIC
+    BEHAVIOUR CHANGE: SamplingOptions.RepeatLastN = -1 used to switch the
+    repetition penalty OFF and now means the whole context. TEXT TO SPEECH
+    (maintainer) below is the design, the gaps and the measurements;
+    samples/SpeechModelTester (EXTRAS-README.txt) is how the three are run end
+    to end from the publishers' files.
   * ModelManager is written and tested.
   * ModelManager NOW CONVERTS A CHECKPOINT TO GGUF, as of 2026-09-18, and does
     it with NOTHING INSTALLED: ConvertToGgufAsync reads the weights a publisher
@@ -113,9 +140,11 @@ THE STATE OF THINGS, 2026-09-18
     repository root is a full consumer guide and no longer a placeholder.
   * ModelRunner NOW RUNS ONNX MODELS WITH NOTHING INSTALLED, and as of
     2026-09-18 it GENERATES TEXT from one as well as music. The managed
-    interpreter under Onnx/ runs 41 operators, contributed and quantized ones
-    included, and two DRIVERS sit on it: Drivers/SkyTnt/ for the two-graph MIDI
-    model (MidiGenerationModel) and Drivers/CausalLm/ for a single-graph decoder
+    interpreter under Onnx/ runs 43 operators today, contributed and
+    quantized ones included (Conv and ConvTranspose, the last two, arrived on
+    2026-11-30 for the audio decoders), and two DRIVERS sat on it then:
+    Drivers/SkyTnt/ for the two-graph MIDI model (MidiGenerationModel) and
+    Drivers/CausalLm/ for a single-graph decoder
     described by a genai_config.json (OnnxCausalLmModel, which hands back an
     IRunningModel, so the same calls that complete a prompt against a checkpoint
     work against a bundle). The tokenizer is managed too - a GPT-2 byte-level
@@ -127,17 +156,23 @@ THE STATE OF THINGS, 2026-09-18
     The plan is ~/ClaudeHome/PLAN_codebrix_ollama_modelrunner_onnx_2026-09-17.md;
     phases O0 to O4 are done.
   * The native build tooling under llama-native-tools/ is complete, and all
-    SEVEN runtime identifiers are adopted. Six were built and fully gated:
-    osx-x64, osx-arm64, linux-x64, linux-arm64, linux-riscv64 and win-x64.
-    win-arm64 was cross-built on the x64 Windows machine (static checks
-    passed, never executed) and adopted by Jeremy's decision on 2026-09-15,
-    overruling the gate rule; a native rebuild on an ARM64 machine is the
-    plan if it misbehaves.
-  * TWO OF THE SEVEN NATIVES HAVE RUN THROUGH THE MANAGED BINDING: osx-x64,
-    where everything below about ModelRunner's behaviour was measured, on the
-    Intel Mac mini; and linux-x64, where the offline ModelRunner suite loaded
-    the committed native and passed on 2026-09-16 (see WHAT HAS BEEN
-    VALIDATED). The other five natives have still never been loaded from
+    SEVEN runtime identifiers were adopted at b10221 on 2026-09-15. Six were
+    built and fully gated: osx-x64, osx-arm64, linux-x64, linux-arm64,
+    linux-riscv64 and win-x64. win-arm64 was cross-built on the x64 Windows
+    machine (static checks passed, never executed) and adopted by Jeremy's
+    decision on 2026-09-15, overruling the gate rule; a native rebuild on an
+    ARM64 machine is the plan if it misbehaves. AT b12891 ONLY THE TWO macOS
+    SLICES ARE ADOPTED (2026-12-01, patched); the other five are the release
+    blocker above.
+  * FOUR OF THE SEVEN NATIVES HAVE RUN THROUGH THE MANAGED BINDING, three of
+    them at b10221: osx-x64, where most of what is below about ModelRunner's
+    behaviour was measured, on the Intel Mac mini; linux-x64, where the
+    offline ModelRunner suite loaded the committed native and passed on
+    2026-09-16; and win-x64, where it did the same on 2026-11-30 (see WHAT HAS
+    BEEN VALIDATED). At b12891, osx-arm64 is the one that has: the native
+    classes, the token and row paths and the gated Maya1 and Qwen3-TTS live
+    tests ran against it on 2026-11-30 and 2026-12-01, on Metal. The b12891
+    osx-x64 file passed its gate under Rosetta 2 and has not been loaded from
     .NET. See WHAT HAS NOT BEEN VALIDATED.
 
 
@@ -196,11 +231,18 @@ REPOSITORY LAYOUT
                                  PickleGlobalReference), CheckpointShardIndex
                                  and CheckpointWeights - the composite reader
                                  over one part or many, which is also where the
-                                 order the parts are visited in lives. All
-                                 internal
+                                 order the parts are visited in lives. Since
+                                 2026-11-30 PyTorchZipReader can also take its
+                                 state dictionary from one level down, under a
+                                 named key (the {"state_dict": ...} shape
+                                 VoxCPM2's audiovae.pth is saved in), and the
+                                 unpickler accepts BUILD in one shape - see THE
+                                 PIECES under CONVERTING TO GGUF (maintainer).
+                                 All internal
       Convert/                   turning a checkpoint into a GGUF file: the
                                  public ConvertOptions, ConvertResult,
-                                 GgufOutputType and CheckpointArchitecture, and
+                                 GgufOutputType and CheckpointArchitecture
+                                 (Llama = 1, Qwen3Tts = 2), and
                                  the internal GgufConversion (the conversion
                                  itself), GgufConvert (what the STORE needs to
                                  know about one - the tag, the refusals, the
@@ -208,18 +250,28 @@ REPOSITORY LAYOUT
                                  settings) and TensorDataConverter (widening,
                                  narrowing and the rotary permutation).
                                  Architectures/ holds LlamaArchitecture, the
-                                 ported LlamaTensorNameMap and
-                                 HuggingFaceConfig; Metadata/ holds ModelCard
-                                 (a front-matter reader of our own),
+                                 ported LlamaTensorNameMap, HuggingFaceConfig
+                                 and Llama3RopeScaling (the rope_freqs tensor
+                                 llama3 rotary scaling needs); Metadata/ holds
+                                 ModelCard (a front-matter reader of our own),
                                  ModelIdComponents and ModelMetadata;
                                  Tokenizers/ holds VocabularyExport (the ROUTE
-                                 order), Gpt2BpeTokenizerExport,
+                                 order), Gpt2BpeTokenizerExport, TokenizerJson
+                                 and TokenizerJsonBpeTokenizerExport (the
+                                 byte-level BPE tokenizer.json road),
                                  SentencePieceTokenizerExport with
                                  SentencePieceModel / SentencePiecePiece /
                                  SentencePieceTokenType, TokenizerConfig,
                                  TokenizerExport, SpecialVocabulary, AddedToken
-                                 and GgufTokenType. Most of it is the subject
-                                 of entry 1 of THIRD-PARTY-NOTICES.txt
+                                 and GgufTokenType; Qwen3Tts/ (seven files)
+                                 holds the two-file Qwen3-TTS conversion -
+                                 Qwen3TtsConversion, Qwen3TtsConfig,
+                                 Qwen3TtsBackbone, Qwen3TtsProjector,
+                                 Qwen3TtsTensorPlan, Qwen3TtsTextProjectionFold
+                                 and TorchSingleExp, a port of the
+                                 single-precision exponential PyTorch's CPU
+                                 kernels use. Most of it is the subject of
+                                 entry 1 of THIRD-PARTY-NOTICES.txt
       Quantize/                  storing a quantized copy of a GGUF model the
                                  CONSUMER's own quantizer writes: the public
                                  QuantizeGgufOptions, QuantizeGgufResult and the
@@ -267,7 +319,15 @@ REPOSITORY LAYOUT
                                  runs the two export scripts, with OnnxExportRun
                                  for what a script reported. Nothing here names
                                  a CodeBrix.Python type; the Python routes go
-                                 through PythonHost like everything else
+                                 through PythonHost like everything else.
+                                 Snac/ (16 files) and VoxCpm2/ (15 files) are
+                                 the two MANAGED routes of 2026-11-30, which
+                                 read a publisher's checkpoint with this
+                                 library's own readers and write ONNX graphs
+                                 with the codec, starting no interpreter - see
+                                 TEXT TO SPEECH (maintainer). Their entry
+                                 points are SnacDecoderExport and
+                                 VoxCpm2Export; everything is internal
       Reduce/                    making an exported graph smaller: the public
                                  ReduceOptions, ReduceMode, ReduceEngine and
                                  ReduceResult, and the internal OnnxReduce,
@@ -352,7 +412,13 @@ REPOSITORY LAYOUT
                                  static MidiFile; and the TEXT surface - the
                                  static entry point OnnxCausalLmModel,
                                  IOnnxCausalLmModel (which IS an IRunningModel)
-                                 and CausalLmMetadata
+                                 and CausalLmMetadata; and, since 2026-11-30,
+                                 the SPEECH surface - ISpeechModel,
+                                 SpeechRequest, SpeechResult, SpeechStatistics,
+                                 SpeechModelMetadata, the three static entry
+                                 points Maya1SpeechModel, Qwen3TtsSpeechModel
+                                 and VoxCpm2SpeechModel - and the static
+                                 WaveFile with WaveSampleFormat
       Options/                   ModelRunnerOptions, SamplingOptions,
                                  GenerationOptions, LoraAdapterOptions,
                                  QuantizeOptions and the
@@ -360,22 +426,34 @@ REPOSITORY LAYOUT
                                  KvCacheType, EmbeddingPooling,
                                  ChatTemplateDialect and GgufQuantizationType,
                                  plus OnnxRunnerOptions, OnnxKernelPath and
-                                 MidiGenerationOptions
+                                 MidiGenerationOptions, plus the speech
+                                 options: SpeechGenerationOptions (per
+                                 request) and Maya1Options, Qwen3TtsOptions
+                                 and VoxCpm2Options (per load)
       Common/                    the exception hierarchy: ModelRunnerException
                                  and its five subclasses
                                  NativeLibraryException, ModelLoadException,
                                  InferenceException, ChatTemplateException and
                                  GrammarException
-      Native/                    the binding, 70 files and 302 [LibraryImport]
-                                 declarations: NativeLibraryLoader (the
-                                 resolver), NativeLibraryHashes and the
+      Native/                    the binding, 85 source files and 323
+                                 [LibraryImport] declarations (70 and 302
+                                 before the b12891 re-vendor of 2026-11-30):
+                                 NativeLibraryLoader (the resolver, which also
+                                 refuses a native built from any commit but
+                                 the vendored one), NativeLibraryHashes and the
                                  SHA256SUMS table it reads (the SHA-256 of
                                  every shipped native, an embedded resource),
-                                 the NativeMethods.* partials, the
+                                 the sixteen NativeMethods.* partials, the
                                  blittable structs and enums transcribed from
-                                 llama.h and the ggml headers, the four
-                                 SafeHandles, LlamaBatchBuffer, NativeText,
-                                 NativeDefaults, NativeLog and NativeRuntime.
+                                 llama.h, src/llama-ext.h, the ggml headers and
+                                 libmtmd's mtmd.h (the Mtmd* structs,
+                                 NativeMethods.Mtmd and NativeMethods.BatchExt,
+                                 the extended batch the Qwen3-TTS driver feeds
+                                 embedding rows with), the SafeHandles - eight
+                                 of them now, three for libmtmd and the
+                                 extended batch - LlamaBatchBuffer,
+                                 NativeText, NativeDefaults, NativeLog (which
+                                 also routes libmtmd's log) and NativeRuntime.
                                  All internal
       Templates/Jinja/           50 files: an original Jinja implementation -
                                  lexer, parser, renderer, value model, filters,
@@ -395,22 +473,32 @@ REPOSITORY LAYOUT
                                  ToolCallParserState / ToolCallFormat, the
                                  structural GoTemplateOutline used to read a
                                  template's shape, and CompactJson
-      Onnx/                      THE MANAGED ONNX ENGINE, 75 files: the graph
-                                 loader and its execution plan, the tensor and
-                                 buffer types, the arena, the broadcasting and
-                                 shape arithmetic, the matrix kernels in their
-                                 three arithmetic paths, and OnnxSession, which
-                                 is what IOnnxModel is. All internal; it reads
-                                 graphs through the codec in
+      Onnx/                      THE MANAGED ONNX ENGINE, 51 files beside its
+                                 Kernels/ folder: the graph loader and its
+                                 execution plan, the tensor and buffer types,
+                                 the arena, the broadcasting and shape
+                                 arithmetic, the matrix kernels in their three
+                                 arithmetic paths, the convolution machinery
+                                 (OnnxConvolution, OnnxConvolutionSettings,
+                                 OnnxConvolutionWeight, OnnxConvolutionPhase,
+                                 OnnxConvolutionJob, OnnxConvolutionGemm and
+                                 OnnxDepthwiseConvolution, 2026-11-30), and
+                                 OnnxSession, which is what IOnnxModel is. All
+                                 internal; it reads graphs through the codec in
                                  CodeBrix.Ollama.Core. See THE MANAGED ONNX
                                  ENGINE below
-      Onnx/Kernels/              one file per operator, 37 of them, each a
+      Onnx/Kernels/              one file per operator, 43 of them, each a
                                  small class that says what it will accept when
                                  the model is loaded and what it computes when
-                                 it runs. Six of the 37 are the CONTRIBUTED and
+                                 it runs, plus OnnxFusedMatMulKernel, which no
+                                 graph names - the plan optimizer makes it.
+                                 Six of the 43 are the CONTRIBUTED and
                                  QUANTIZED operators the model builders and the
                                  store's own reductions write - see THE
-                                 CONTRIBUTED AND QUANTIZED OPERATORS below
+                                 CONTRIBUTED AND QUANTIZED OPERATORS below -
+                                 and two, Conv and ConvTranspose, are the
+                                 one-dimensional convolutions of an audio
+                                 decoder - see THE CONVOLUTION OPERATORS
       Drivers/SkyTnt/            18 files, all internal: the MIDI generation
                                  driver over the managed engine - the two-graph
                                  loop, both key-value caches, the MIDI
@@ -427,12 +515,47 @@ REPOSITORY LAYOUT
                                  this driver applies at all. Nothing in it
                                  knows about any particular model. See THE
                                  TEXT GENERATION DRIVER below
-      Tokenizers/                6 files, all internal: the managed GPT-2
+      Drivers/Maya1/             5 files, all internal: the Maya1 speech
+                                 driver - the prompt, the vocabulary checks,
+                                 the card's settings, the 7-code frame
+                                 unpacking - over the GGUF road's token-level
+                                 path and the SNAC decoder
+      Drivers/Qwen3Tts/          9 files, all internal: the Qwen3-TTS speech
+                                 driver - the reference prompt layout built as
+                                 embedding rows, the talker's own sampler, the
+                                 variant and language checks - over the GGUF
+                                 road's embedding-row path and libmtmd
+      Drivers/Snac/              3 files, all internal: the SNAC decoder graph
+                                 on the managed engine, with the bundle reader
+                                 and the seeded noise inputs
+      Drivers/VoxCpm2/           16 files, all internal: the VoxCPM2 speech
+                                 driver - seven graphs on the managed engine,
+                                 the key/value caches, the flow-matching
+                                 sampler, the chunked audio decode, the prompt
+                                 and the tokenizer wrapper. See TEXT TO SPEECH
+                                 (maintainer) for all four
+      Tokenizers/                10 files, all internal: the managed GPT-2
                                  byte-level byte-pair encoder - the byte
                                  table, the pre-tokenizer, the encoder itself,
                                  what a bundle says about it, and the reader
-                                 that builds one out of a bundle's files. See
-                                 THE MANAGED BYTE-LEVEL TOKENIZER below
+                                 that builds one out of a bundle's files (see
+                                 THE MANAGED BYTE-LEVEL TOKENIZER below); the
+                                 BERT WordPiece encoder MuseCoco's text model
+                                 uses; and, since 2026-11-30,
+                                 SentencePieceBpeTokenizer and
+                                 SentencePieceBpeToken, a SentencePiece-style
+                                 BPE with byte fallback read out of a
+                                 tokenizer.json, which VoxCPM2 uses
+      Audio/                     3 files, all internal: the WAV writer behind
+                                 the public WaveFile, and a reader the tests
+                                 use. Written against the published RIFF/WAVE
+                                 format, not a port
+      Speech/                    3 files, all internal: what the three speech
+                                 drivers share - the seed rule (SpeechSeed),
+                                 the language-tag check (SpeechLanguage) and
+                                 the seeded standard-normal noise
+                                 (SpeechNoise: xoshiro256** started through
+                                 SplitMix64, with the Box-Muller transform)
       Midi/                      5 files, all internal: a Standard MIDI File
                                  writer and reader written against the
                                  published format. NOT a port - see
@@ -441,8 +564,16 @@ REPOSITORY LAYOUT
                                  JsonSchemaGrammar (public),
                                  JsonSchemaConverter, GrammarBuiltinRule and
                                  GrammarTrieNode
-      Engine/                    26 files, all internal: RunningModel (the
-                                 IRunningModel implementation), ModelEngine
+      Engine/                    36 files, all internal: RunningModel (the
+                                 IRunningModel implementation, with two
+                                 internal halves since 2026-11-30 -
+                                 RunningModel.Tokens, the token-level
+                                 generation path the speech drivers use, with
+                                 TokenGenerationRequest / Result / Update,
+                                 TokenSamplerOrder and
+                                 EngineSamplerChain.Tokens; and
+                                 RunningModel.Rows with EngineHandles, the
+                                 embedding-row path), ModelEngine
                                  (the bodies behind LoadAsync / ProbeAsync),
                                  ModelQuantizer (the body behind
                                  QuantizeAsync),
@@ -459,7 +590,9 @@ REPOSITORY LAYOUT
       runtimes/<rid>/native/     the COMMITTED native libraries, each beside a
                                  copy of llama.cpp's LICENSE as
                                  LICENSE-LlamaCpp.txt. Today that is all
-                                 seven RIDs
+                                 seven RIDs - the two macOS ones at b12891 and
+                                 the other five still at b10221, OUT OF STEP
+                                 (see BEFORE THE NEXT RELEASE)
       InternalsVisibleTo.cs      grants CodeBrix.Ollama.ModelRunner.Tests
 
     tests/CodeBrix.Ollama.Core.Tests/   the xunit.v3 suite of the shared
@@ -488,8 +621,12 @@ REPOSITORY LAYOUT
 
     tests/CodeBrix.Ollama.ModelManager.Tests/   the xunit.v3 suite, offline
                                  by default, and needing no CPython
-      Bundles/ Export/ Gguf/ Modelfile/ Names/ Onnx/ Python/ Reduce/ Registry/
-      Sources/ Store/
+      Bundles/ Convert/ Export/ Gguf/ Modelfile/ Names/ Onnx/ Python/ Reduce/
+      Registry/ Sources/ Store/  (Export/Snac/ and Export/VoxCpm2/ hold the
+                                 two managed routes' tests, over small
+                                 synthetic checkpoints the tests write
+                                 themselves; SnacDecoderLiveTests, the one
+                                 gated class there, exports the real one)
       Onnx/Fixtures/             the QUANTIZER's copy of the ONNX ORACLE
                                  FIXTURES and the script that writes them - see
                                  THE TEST INFRASTRUCTURE
@@ -582,7 +719,8 @@ REPOSITORY LAYOUT
       xunit.runner.json          copied to output by an explicit csproj item
 
     tests/CodeBrix.Ollama.ModelRunner.Tests/    the xunit.v3 suite, offline
-      Native/ Templates/Jinja/ Templates/OllamaGo/ Parsing/ Grammar/ Engine/
+      Audio/ Drivers/ Engine/ Grammar/ Midi/ Native/ Onnx/ Options/ Parsing/
+      Speech/ Templates/Jinja/ Templates/OllamaGo/ Tokenizers/
       Infrastructure/            EnvGatedFactAttribute, TestGates, TestVectors,
                                  ModelDownloader, EngineExpectedLogits and
                                  EngineExpectedLogitRow
@@ -592,7 +730,15 @@ REPOSITORY LAYOUT
                                  inputs and expected output, and SOURCES.txt),
                                  OllamaGo/ (61 files, Ollama's template/testdata
                                  verbatim), Grammar/ (148 files, llama.cpp's
-                                 schema-to-grammar cases) and Parsing/ (2)
+                                 schema-to-grammar cases), Parsing/ (2) and
+                                 Quantize/ (the quantizer oracle - see
+                                 QUANTIZING (maintainer)); and, since
+                                 2026-11-30, VoxCpm2/ (4 files: the
+                                 bundle's real voxcpm2.json, the publisher's
+                                 tokenizer REDUCED to what ten check texts can
+                                 reach - openbmb/VoxCPM2, Apache-2.0 - and the
+                                 PROVISIONAL vectors it must reproduce; see THE
+                                 GAPS under TEXT TO SPEECH (maintainer))
       xunit.runner.json          copied to output by an explicit csproj item
       test-vectors/              the conformance model and EXPECTED.txt, LINKED
                                  from llama-native-tools rather than copied
@@ -702,7 +848,13 @@ TESTING
     When the codec moved into CodeBrix.Ollama.Core it took OnnxModelTests,
     OnnxSaveOptionsTests and the two merge-table cases of
     Gpt2BpeTokenizerExportTests with it; the QUANTIZER's tests and their oracle
-    fixtures stayed here.
+    fixtures stayed here. THE SPEECH WORK (2026-11-30) brought the
+    tokenizer.json road's, the llama3 rope factors', the Qwen3-TTS
+    conversion's and the state-dictionary BUILD tests under Convert/ and
+    Store/, and the two managed export routes' under Export/Snac/ and
+    Export/VoxCpm2/ - all offline, over synthetic checkpoints - plus ONE gated
+    class, SnacDecoderLiveTests, which exports the real SNAC checkpoint (see
+    THE ENVIRONMENT GATE).
 
     tests/CodeBrix.Ollama.ModelRunner.Tests -- offline by default, with
     [EnvGatedFact] members that skip unless their variable is set. It grew with
@@ -723,7 +875,17 @@ TESTING
     widest kernels, again with buffer reuse switched off and compared bit for
     bit against the run that reused them, again on the portable vector path and
     again on the scalar path. The whole suite reaches nothing outside the
-    repository.
+    repository. THE SPEECH WORK (2026-11-30 / 12-01) brought Audio/ (the WAV
+    writer and its reader), Speech/ (the contract and the seeded noise),
+    Drivers/Maya1|Qwen3Tts|Snac|VoxCpm2, the convolution tests under Onnx/
+    (graphs the tests write themselves with OnnxGraphWriter, held to a plain
+    C# reference, OnnxConvolutionReference), Engine/TokenGenerationTests,
+    RunningModelRowsTests and EngineSamplerChainTests, and
+    Native/NativeMtmdTests - all offline but four members, so the skipped
+    count DID move this time: the three of OnnxConvolutionPerformanceTests,
+    behind the suite's first gate that is about time rather than a download
+    (CODEBRIX_OLLAMA_RUN_PERFORMANCE_TESTS), and one of VoxCpm2TokenizerTests,
+    behind the live gate and the speech store.
 
     tests/CodeBrix.Ollama.EndToEnd.Tests -- THE ONLY PROJECT THAT REFERENCES
     BOTH LIBRARIES, and the only place where a model the store made is run by
@@ -737,7 +899,12 @@ TESTING
     every output with onnxruntime's, THE MIDI GENERATION DRIVER for the class
     that holds the MIDI driver to the music the publisher's own Python writes,
     and THE TEXT GENERATION DRIVER for the one that holds the text driver to
-    the tokens the bundle's own runtime writes.
+    the tokens the bundle's own runtime writes. THE SPEECH CLASSES of
+    2026-11-30 / 12-01 - Maya1SpeechLiveTests, Qwen3TtsSpeechLiveTests,
+    VoxCpm2SpeechLiveTests and SnacDecoderReferenceTests - are under TEXT TO
+    SPEECH (maintainer); unlike the rest, all but two of their members read a
+    store a maintainer has already filled, named by
+    CODEBRIX_OLLAMA_SPEECH_STORE, and download and convert nothing themselves.
 
     tests/CodeBrix.Ollama.ModelManager.Python.Tests -- EVERY TEST IN IT IS AN
     [EnvGatedFact]: most need the Python gate alone, and the export tests, the
@@ -811,12 +978,17 @@ maxParallelThreads 1, because tests may share on-disk state. Keep it serial.
 
 THE ENVIRONMENT GATE
 --------------------
-ELEVEN VARIABLES, read by each test project's own
-Infrastructure/EnvGatedFactAttribute.cs - a FactAttribute subclass that sets
-Skip unless the variables it names hold the expected value - and named as
-consts, in ModelRunner.Tests in Infrastructure/TestGates.cs, in
-ModelManager.Tests on Infrastructure/MusicModelDefinitions.cs, and in both
-ModelManager.Python.Tests and EndToEnd.Tests in Infrastructure/TestGates.cs:
+SIXTEEN VARIABLES (eleven until the speech work of 2026-11-30 added five),
+read by each test project's own Infrastructure/EnvGatedFactAttribute.cs - a
+FactAttribute subclass that sets Skip unless the variables it names hold the
+expected value - or, where a test needs a FOLDER as well, by EndToEnd.Tests'
+EnvPathGatedFactAttribute, which also skips while its path variable is unset;
+and named as consts, in ModelRunner.Tests in Infrastructure/TestGates.cs, in
+ModelManager.Tests on Infrastructure/MusicModelDefinitions.cs (and, for the
+two SNAC variables, on Export/Snac/SnacDecoderLiveTests.cs), and in both
+ModelManager.Python.Tests and EndToEnd.Tests in Infrastructure/TestGates.cs.
+(MuseCoco's own variables are in the MuseCoco sections at the end of this
+file.)
 
     CODEBRIX_OLLAMA_RUN_LIVE_TESTS=1    the live tests in BOTH GGUF suites, and
                                         EVERY test in EndToEnd.Tests
@@ -842,6 +1014,19 @@ ModelManager.Python.Tests and EndToEnd.Tests in Infrastructure/TestGates.cs:
                                         gate as well, and are the only tests
                                         that need two gates neither of which is
                                         a music gate
+    CODEBRIX_OLLAMA_RUN_PERFORMANCE_TESTS=1
+                                        the three coarse convolution timings in
+                                        ModelRunner.Tests
+                                        (OnnxConvolutionPerformanceTests). The
+                                        one gate that is about TIME rather than
+                                        a download: run it on a Release build
+                                        with the machine otherwise idle, or the
+                                        numbers mean nothing. They assert only a
+                                        correct answer, never a speed
+    CODEBRIX_OLLAMA_RUN_SNAC_TESTS=1    the one SNAC export test in
+                                        ModelManager.Tests, on top of the live
+                                        gate; it needs
+                                        CODEBRIX_OLLAMA_SNAC_STORE as well
     CODEBRIX_OLLAMA_TEST_MODEL_DIR      where ModelRunner's live tests cache
                                         the model files they download, and
                                         where the export and end-to-end tests
@@ -882,13 +1067,37 @@ ModelManager.Python.Tests and EndToEnd.Tests in Infrastructure/TestGates.cs:
                                         and closes nothing; unset, the files
                                         are written into the test's own
                                         temporary folder and go away with it
+    CODEBRIX_OLLAMA_SNAC_STORE          the model store the SNAC export test
+                                        pulls hubertsiuzdak/snac_24khz into
+                                        (pinned to commit d73ad176a121...,
+                                        about 80 MB) and exports
+                                        hf.co/hubertsiuzdak/snac_24khz:onnx in.
+                                        Nothing is removed afterwards: it is
+                                        meant to be the speech store below
+    CODEBRIX_OLLAMA_SPEECH_STORE        a model store a maintainer has ALREADY
+                                        FILLED with the speech models - see
+                                        THE SPEECH STORE under TEXT TO SPEECH
+                                        (maintainer). It opens the EndToEnd
+                                        speech classes (beside the live gate)
+                                        and one VoxCpm2TokenizerTests member in
+                                        ModelRunner.Tests; unset, they skip.
+                                        Nothing is downloaded or converted into
+                                        it by a test but the SNAC export above
+    CODEBRIX_OLLAMA_SPEECH_OUTPUT_DIR   a folder to leave the synthesized
+                                        speech in, as WAV files, so that a
+                                        maintainer can LISTEN to it. It opens
+                                        nothing; unset, the files go under the
+                                        speech store's own tmp/maya1-live,
+                                        tmp/qwen3tts-live or tmp/voxcpm2-live
+                                        and are KEPT
 
-The first five are gates and take the value "1"; a test that names two of them
-runs only when both are set. The last six are not gates: one moves a cache, one
-is the library's own way of being told where CPython lives, two name a folder
-and a file that this repository can never ship and never reaches for on its own,
-one names a second such folder, and the last one only says where to leave
-something behind.
+The first seven are gates and take the value "1"; a test that names two of
+them runs only when both are set. The last nine are not gates: one moves a
+cache, one is the library's own way of being told where CPython lives, two name
+a folder and a file that this repository can never ship and never reaches for
+on its own, one names a second such folder, two name a model STORE that holds
+gigabytes of somebody else's models, and two only say where to leave something
+behind.
 
 THE PYTHON GATE, IN FULL. The whole of ModelManager.Python.Tests is gated, and
 the gate is checked in TWO places on purpose: on every test member, and in the
@@ -1091,7 +1300,9 @@ CONVERTING TO GGUF, END TO END
 ------------------------------
 tests/CodeBrix.Ollama.EndToEnd.Tests is where a model the store made is run by
 the RUNNER. It is the only project that references both libraries. Nineteen
-tests, all gated. Five are the GGUF conversion, described here; two are
+tests when this was written, all gated (the MIDI, text, MuseCoco and speech
+classes have been added since - TEXT TO SPEECH (maintainer) has the eleven
+speech members). Five are the GGUF conversion, described here; two are
 QUANTIZING (maintainer) below; and twelve are the ONNX comparisons - two on the
 published fp32 pair (SkyTntOnnxLiveTests), four on the store's reductions of it
 and its packed-weight memory fence (ReducedSkyTntOnnxLiveTests), and six on the
@@ -1258,19 +1469,29 @@ which is ~/.local/share/CodeBrix.Ollama/test-models on macOS and Linux alike -
 NOT to ~/Library/Application Support - and
 %LOCALAPPDATA%\CodeBrix.Ollama\test-models on Windows.
 
-IN ModelManager.Tests THIRTEEN MEMBERS ARE GATED. One is
+IN ModelManager.Tests FOURTEEN MEMBERS ARE GATED. One is
 ModelStoreLiveTests.PullAsync_FromTheRealRegistry_DownloadsResolvesListsAnd
-DeletesTheModel, which pulls a GGUF model from registry.ollama.ai. The other
-twelve are MusicModelLiveTests, which pull real bundles from their publishers:
+DeletesTheModel, which pulls a GGUF model from registry.ollama.ai. Twelve are
+MusicModelLiveTests, which pull real bundles from their publishers:
 
     LIVE alone                      3 definitions, about 1.05 GiB together
     LIVE + MUSECOCO                 2 more, about 14.8 GiB
     LIVE + LARGE_MUSIC              7 more, about 10.4 GiB
 
-The default run therefore skips those thirteen and nothing else; with the live
-gate alone, nine are still skipped - the MUSECOCO and LARGE_MUSIC definitions;
-with all three gates open, none is. The Python and end-to-end tests are NOT in
-this suite, and no gate of theirs changes what this one skips.
+and the fourteenth, since 2026-11-30, is SnacDecoderLiveTests, behind the live
+gate AND CODEBRIX_OLLAMA_RUN_SNAC_TESTS, with CODEBRIX_OLLAMA_SNAC_STORE naming
+the store. It pulls hubertsiuzdak/snac_24khz at its pinned commit (nothing,
+when the commit is already there), exports it with ExportRoute.SnacDecoder and
+checks the graph against the contract, writing the tensor inventory and the
+operator histogram to the test output. Unlike every other test in this suite
+it KEEPS what it made: the store is the one the speech tests then read. With
+both gates open and the variable unset it FAILS, naming the variable, rather
+than skipping.
+
+The default run therefore skips those fourteen and nothing else; with the live
+gate alone, ten are still skipped - the MUSECOCO and LARGE_MUSIC definitions
+and the SNAC export; with every gate open, none is. The Python and end-to-end
+tests are NOT in this suite, and no gate of theirs changes what this one skips.
 
 A THIRTEENTH DEFINITION, the ONNX-only view of the SkyTNT tv2o-medium
 repository, carries the live gate but has NO live test in this suite: it exists
@@ -1332,7 +1553,34 @@ IN ModelRunner.Tests the gated members sit in three classes:
 The first two classes need only CODEBRIX_OLLAMA_RUN_LIVE_TESTS; Qwen35LiveTests
 needs BOTH gates. So with no variables set all three classes skip, with LIVE
 alone only Qwen35LiveTests does, and with LIVE and QWEN35 together none of them
-does.
+does. (MuseCocoLiveTests, under Drivers/MuseCoco/, is gated by the live and
+MuseCoco gates; see the MuseCoco sections at the end of this file.)
+
+SINCE 2026-11-30 TWO MORE CLASSES CARRY GATED MEMBERS, and neither downloads
+anything:
+
+    OnnxConvolutionPerformanceTests
+                           three coarse timings - a SNAC decoder's widest
+                           transposed convolution, a long depthwise one and a
+                           pointwise one - at the default thread count and at
+                           one, each checked against the definition at a
+                           handful of positions. The performance gate alone.
+                           A number to compare between changes on one
+                           machine, never a bar to pass; THE CONVOLUTION
+                           OPERATORS has what they printed
+    VoxCpm2TokenizerTests  one member, behind the live gate, that reads the
+                           WHOLE published tokenizer out of the speech store's
+                           VoxCPM2 bundle (CODEBRIX_OLLAMA_SPEECH_STORE) and
+                           checks its counts and the ten vectors; it skips,
+                           saying why, when the store is not named. Every other
+                           member of the class runs offline on the reduced
+                           fixture
+
+    dotnet build tests/CodeBrix.Ollama.ModelRunner.Tests -c Release
+    CODEBRIX_OLLAMA_RUN_PERFORMANCE_TESTS=1 \
+    tests/CodeBrix.Ollama.ModelRunner.Tests/bin/Release/net10.0/\
+CodeBrix.Ollama.ModelRunner.Tests -showLiveOutput \
+        -class CodeBrix.Ollama.ModelRunner.Tests.OnnxConvolutionPerformanceTests
 
 WHAT THE LIVE TESTS DOWNLOAD, through Infrastructure/ModelDownloader.cs, into
 the cache directory above:
@@ -1572,7 +1820,9 @@ holding the conversion itself):
   2. MATERIALIZE the whole bundle into a folder under the system temporary
      directory, hard-linked, README.md included - the model card is where
      general.license, general.tags and general.languages come from.
-  3. CONVERT to a temporary file. Progress: reading checkpoint, writing gguf.
+  3. CONVERT to a temporary file. Progress: reading checkpoint, writing gguf -
+     and, for Qwen3-TTS, writing projector gguf, into a second temporary file
+     that step 4 stores as the model's projector layer.
   4. CREATE the model through the EXISTING create-from-Modelfile path, with a
      synthesized Modelfile and an internal CreateAsync overload that carries
      DerivedProvenance and the overwrite flag.
@@ -1608,6 +1858,27 @@ THE PIECES
                    reported as unknown bytes. The refusals are unit-tested over
                    hand-built hostile pickles, which is the only honest way to
                    test a boundary of this kind.
+                   ONE WIDENING, 2026-11-30, for the SNAC checkpoint: BUILD is
+                   now accepted in exactly one shape - on an ordered
+                   dictionary, with a state that is a dictionary holding
+                   nothing but _metadata (or nothing at all). That is what
+                   torch.save(model.state_dict()) writes: the state dictionary
+                   carries a _metadata attribute (each submodule's version,
+                   for load_state_dict's hooks), pickled as BUILD after the
+                   last item. The state is CHECKED AND DROPPED, never applied -
+                   BUILD sets attributes, not items, and nothing here reads a
+                   module version. Any other target and any other attribute
+                   is still PickleRefusedException("BUILD"), and
+                   RestrictedUnpicklerStateDictionaryTests pins both sides. A
+                   side effect worth knowing: ConvertToGgufAsync reads such
+                   files too. PyTorchZipReader also gained an opt-in overload,
+                   OpenAsync(path, stateDictionaryKey, ct), for a checkpoint
+                   whose state dictionary sits under a key of a top-level
+                   dictionary ({"state_dict": ...}, VoxCPM2's audiovae.pth);
+                   every OTHER top-level entry must then hold no tensor and no
+                   storage at any depth and is dropped, and a tensor outside
+                   the named dictionary is refused rather than ignored. The
+                   one-argument overload is unchanged.
   Gguf/GgufWriter  the mirror of the reader: GGUF v3, alignment 32, keys in the
                    order they were added, tensor infos then aligned data,
                    tensor payloads produced by a callback WHILE they are
@@ -1623,7 +1894,41 @@ THE PIECES
                    the engine's code and printing it so that no entry could be
                    mistyped; TensorDataConverter does the widening, the
                    narrowing and the rotary permutation of the query and key
-                   projections (weights AND biases).
+                   projections (weights AND biases). Llama3RopeScaling
+                   (2026-11-30) is llama3 rotary scaling: the converter
+                   SYNTHESIZES rope_freqs.weight, F32 [head_dim/2], the first
+                   tensor of the file, computed as b10221's
+                   LlamaModel.generate_extra_tensors computes it, and writes
+                   no rope.scaling keys, as b10221 writes none. The factors
+                   are pinned by a test against 64 numbers read out of
+                   ggml-org's published Meta-Llama-3.1-8B-Instruct Q4_0 GGUF -
+                   numbers only; nothing was downloaded or run.
+  Convert/Qwen3Tts the Qwen3-TTS conversion (2026-11-30), a port of b12891's
+                   conversion/qwen3tts.py - the newer engine's converter,
+                   because b10221 has none. Qwen3TTSForConditionalGeneration
+                   is written as TWO files stored as ONE model: the backbone
+                   (architecture qwen3tts, the talker) as the model layer and
+                   the projector (clip, general.type mmproj: the code
+                   predictor, the speech tokenizer's decoder and, for Base,
+                   the speaker encoder) as a projector layer, so ResolveAsync
+                   gives ModelPath and ProjectorPaths[0]. Progress adds
+                   "writing projector gguf" after "writing gguf"; no stop
+                   parameter is written (the backbone's end is
+                   <|codec_eos_token|>, 154086); output types F32, F16 and
+                   BF16, Auto = BF16; the general.sampling.* keys from
+                   generation_config.json and tokenizer.ggml.clean_spaces are
+                   written as b12891 writes them, on this road ONLY - the
+                   llama road ports a converter that predates them and its
+                   output is unchanged. Qwen3TtsTextProjectionFold folds the
+                   text projection into the token rows, and
+                   TorchSingleExp is a port of SLEEF's 1.0-ULP
+                   single-precision expf, the one PyTorch's CPU exp and silu
+                   kernels call, so that every folded SnakeBeta parameter
+                   comes out BYTE-IDENTICAL to the engine's own conversion
+                   (which computes them in PyTorch) rather than an ulp away in
+                   one value of ten, as MathF.Exp leaves them. Base and
+                   VoiceDesign were converted and tested; CustomVoice is
+                   accepted by the conversion and has NEVER been converted.
   Convert/Metadata the general.* keys. ModelIdComponents is the engine's naming
                    heuristic - general.name, general.basename, general.size_
                    label - driven by ConvertOptions.ModelId, which the STORE
@@ -1638,8 +1943,32 @@ THE PIECES
                    VocabularyExport chooses the road the way the engine chooses
                    it - by which files are present, not by what a configuration
                    says. A tokenizer.model makes it SentencePiece whatever else
-                   is there; with none, a tokenizer.json is REFUSED by name;
-                   with neither, the GPT-2 byte-level set. SentencePieceModel
+                   is there; with none, a tokenizer.json decides by what it
+                   holds - a BYTE-LEVEL BPE (the GPT-2 and Llama 3 family) is
+                   READ, since 2026-11-30, and is read in place of a vocab.json
+                   and merges.txt beside it, as the engine reads it first; a
+                   byte-fallback BPE or any other kind is REFUSED by name; with
+                   neither file, the GPT-2 byte-level set. TokenizerJson and
+                   TokenizerJsonBpeTokenizerExport are that road: the
+                   vocabulary, the merges (both the "a b" and the ["a","b"]
+                   spelling, a mixed table refused), the added tokens (CONTROL
+                   when special, USER_DEFINED otherwise, NORMAL for the rest),
+                   padding to vocab_size with [PAD<n>], and the pre-tokenizer
+                   NAMED FROM THE FILE'S DECLARED pre_tokenizer - the Llama 3
+                   split with ignore_merges is "llama-bpe", the plain GPT-2
+                   byte-level split is "gpt-2", and anything else, any
+                   normalizer, or the Llama 3 split without ignore_merges is a
+                   NotSupportedException naming the regular expression.
+                   ConvertOptions.AddedSpecialTokens is accepted on this road
+                   as on the GPT-2 one. THE GPT-2 ROAD was fixed on the way,
+                   for Qwen3-TTS: its pre-tokenizer is "qwen2" when
+                   tokenizer_config.json names Qwen2Tokenizer or
+                   Qwen2TokenizerFast and "gpt-2" otherwise, and an added token
+                   that exists ONLY in tokenizer_config.json is now written
+                   under its own id - it used to be a [PAD<n>] - which is what
+                   restores all 33 of Qwen3-TTS's special tokens. Every
+                   existing fixture still converts byte for byte as it did.
+                   SentencePieceModel
                    reads tokenizer.model - which is a Protocol Buffers
                    ModelProto - with the repository's OWN protobuf codec, the
                    one written for ONNX, catching its InvalidDataException and
@@ -1715,21 +2044,59 @@ THE GAPS, EACH REFUSED OR NAMED IN THE CODE ITSELF
                                   reader takes, so those keys are not written.
                                   A card-rich checkpoint therefore differs from
                                   the engine's output by exactly those keys.
-  scaled rotary embedding         REFUSED BY NAME. A config.json declaring a
-                                  rope_type raises NotSupportedException naming
-                                  it. Linear and YARN scaling write extra keys
-                                  and llama3 scaling makes the converter
-                                  SYNTHESIZE a rope_freqs tensor that is not in
-                                  the checkpoint; a file quietly lacking it
-                                  would load and be wrong.
-  tokenizer.json (the llama-hf    REFUSED BY NAME. Reading it is not nearly
-  route) and tekken.json          free: the engine's LlamaHfVocab pre-checks
-                                  the JSON and then loads the tokenizer through
+  scaled rotary embedding         llama3 IS CONVERTED since 2026-11-30 (see
+  other than llama3               Convert/ above); EVERY OTHER rope_type is
+                                  REFUSED BY NAME with NotSupportedException -
+                                  linear and YARN write extra keys, and a file
+                                  quietly lacking what a scaling needs would
+                                  load and be wrong. That includes "default",
+                                  which upstream treats as unscaled and which
+                                  transformers 5 writes into configurations;
+                                  accepting it is a one-line change AWAITING
+                                  JEREMY'S DECISION, not an oversight.
+  LlamaModel with llama3 scaling  HANDLED where the engine is not: b10221's
+                                  converter crashes on that combination; this
+                                  converts it like LlamaForCausalLM.
+  a byte-fallback tokenizer.json  REFUSED BY NAME. Reading it is not nearly
+  (the llama-hf route) and        free: the engine's LlamaHfVocab pre-checks
+  tekken.json                     the JSON and then loads the tokenizer through
                                   transformers, asserts it is a FAST tokenizer
                                   and reads its added vocabulary and special
                                   tokens off the loaded object. It is a
                                   tokenizer-library wrapper, not a file reader,
-                                  so porting it means porting a tokenizer.
+                                  so porting it means porting a tokenizer. (A
+                                  BYTE-LEVEL tokenizer.json is read since
+                                  2026-11-30; see Convert/Tokenizers above.)
+  the pre-tokenizer NAME          NAMED FROM THE DECLARATION, not from a hash.
+                                  The engine encodes a fixed text through the
+                                  loaded tokenizer and looks the hash of the
+                                  identifiers up in a table; that needs the
+                                  publisher's tokenizer library, so the
+                                  tokenizer.json road reads the file's declared
+                                  pre_tokenizer and the GPT-2 road reads
+                                  tokenizer_config.json's tokenizer_class, and
+                                  both refuse what they cannot name with
+                                  certainty. A checkpoint whose declaration
+                                  and hash would disagree is converted by the
+                                  declaration.
+  an added token whose stated id  REFUSED, STRICTER THAN UPSTREAM. The
+  is not the id the library       tokenizer library ignores the identifier a
+  would give it                   tokenizer.json states for an added token, so
+                                  which embedding row such a token was trained
+                                  on cannot be read from the files.
+  chat_template.jinja beside a    DIFFERS FROM UPSTREAM, LEFT AS IT IS: when a
+  chat_template in                checkpoint ships both, the port takes
+  tokenizer_config.json           chat_template.jinja (then chat_template.json,
+                                  then tokenizer_config.json - see
+                                  SpecialVocabulary.ReadChatTemplate), where
+                                  the engine's converter does not.
+  a tokenizer.json beside a       IGNORED, as before: the SentencePiece road
+  tokenizer.model                 reads tokenizer.model and the added-token
+                                  files and nothing else.
+  the Llama road's Auto file      UNCHANGED: it decides from the first 2-D
+  type                            tensor, where the engine keeps scanning. The
+                                  two agree on every checkpoint converted so
+                                  far.
   two shard-index corruptions     REFUSED BY NAME although the engine tolerates
                                   them silently: a tensor physically present in
                                   TWO parts (the engine's dict assignment keeps
@@ -1757,7 +2124,8 @@ into that layer would hand a consumer a template the renderer it then selects
 cannot render, silently. The Jinja template IS carried over: into the GGUF file,
 as tokenizer.chat_template, where a runner reads it as the embedded template. A
 stop PARAMETER is written from tokenizer_config.json's eos_token and from
-nothing else.
+nothing else - on the llama road. A Qwen3-TTS conversion writes none, because
+what ends its generation is a codec token a speech driver stops on, not text.
 
 THE GGUF WRITER STAYS INTERNAL IN V1. That is the reviewer's decision, taken
 with this documentation: a public GGUF writer would be a supported way to
@@ -1766,7 +2134,12 @@ pass, and nothing in the conversion needs it public. Making it public later is a
 separate, additive decision; making it public now would be a commitment made by
 accident. GgufWriter, GgufWriterTensor and GgufTensorDataWriter are therefore
 internal, and the public conversion surface is ConvertToGgufAsync,
-ConvertOptions, ConvertResult, GgufOutputType and CheckpointArchitecture.
+ConvertOptions, ConvertResult, GgufOutputType and CheckpointArchitecture. The
+speech work added to that surface and nothing else: CheckpointArchitecture
+.Qwen3Tts = 2, and ConvertResult.ProjectorTensorCount and ProjectorBytes (0
+when no projector was written). The refusal of an architecture now reads
+"This version converts the llama family and Qwen3-TTS
+(Qwen3TTSForConditionalGeneration)."
 
 MEASURED, 2026-09-18, on the Debian 13 laptop (the numbers the end-to-end
 section above does not already carry). The SPIKE that proved the idea before
@@ -1936,20 +2309,26 @@ WHAT QuantizeAsync IS CAREFUL ABOUT. Three things, each fenced by a test:
     the importance matrix, the per-tensor and per-layer overrides, the metadata
     overrides, layer pruning, the dry run or leave-output-tensor: each needs a
     file format of its own or changes what one call produces.
-  * CANCELLATION IS HONEST. The native call has no abort hook, so the token is
-    checked before the work starts and cannot reach it afterwards. The XML
-    documentation, the AGENT-README and pitfall 15 all SAY SO rather than
-    implying a token that works.
+  * CANCELLATION IS HONEST. The native call had no abort hook at b10221, so the
+    token is checked before the work starts and cannot reach it afterwards. The
+    XML documentation, the AGENT-README and pitfall 15 all SAY SO rather than
+    implying a token that works. (b12891's llama_model_quantize_params GAINED
+    an abort_callback and its data pointer; the binding transcribes both
+    fields and ModelQuantizer leaves them at the engine's default, null.
+    Wiring the token to it is a change of its own, with a test, not something
+    the re-vendor did.)
 
 THE PUBLIC ENUMERATION IS FENCED 1:1. GgufQuantizationType carries the engine's
 own numbers, and Options/GgufQuantizationTypeTests.cs compares every member with
 the internal LlamaFtype member it stands for, checks that the mapping covers
 every public member exactly once, and checks that the public set is the native
-set MINUS exactly two: Guessed (what the engine records when a file does not say
-what it is) and MostlyNvfp4 (a type llama_ftype_get_default_type has no mapping
-for at the vendored commit, so the native call refuses it as "invalid output
-file type"). A type added to the engine's enumeration therefore FAILS that test
-until someone decides which side of the line it is on.
+set MINUS exactly three: Guessed (what the engine records when a file does not
+say what it is), MostlyNvfp4 and, since the b12891 re-vendor, MostlyF8E4M3 (two
+types the loader recognises in a file it reads but llama_model_quantize's
+file-type switch has no case for, so the native call refuses either as "invalid
+output file type"). A type added to the engine's enumeration therefore FAILS
+that test until someone decides which side of the line it is on - which is
+exactly how F8_E4M3 was caught on 2026-11-30.
 
 THE ORACLE IS BUILT, NOT INSTALLED
 ----------------------------------
@@ -2034,7 +2413,19 @@ CodeBrix.Ollama.EndToEnd.Tests -showLiveOutput
 WHEN THE VENDORED COMMIT MOVES, the checked-in fixtures must be written again
 with a tool built at the NEW tag, and Fixtures/Quantize/README.txt updated with
 it. A rebuild at the SAME tag that produces different bytes is a finding to
-chase, not a fixture to update.
+chase, not a fixture to update. THAT WAS DONE AT b12891 on 2026-11-30: the tool
+was rebuilt from a shallow clone at the tag on the Apple Silicon Mac mini, all
+five types were written again, and every one came out BYTE-IDENTICAL to the
+committed file, so the files were left as they are and the README records it.
+That rebuild was on arm64, not linux-x64; the agreement with the linux-x64-made
+files is itself the evidence. The fifteen-way comparison on MuPT above has NOT
+been repeated at b12891, and the gated test is meant to be given a tool built
+at the vendored tag - so the clone and build commands above, which still name
+b10221, want b12891 when it is next run. (The CONVERTER oracle is a different
+matter: the llama road ports b10221's converter, so its fixtures and its
+engine clone stay at b10221 by design; the Qwen3-TTS road ports b12891's and
+was checked against a published GGUF instead - see TEXT TO SPEECH
+(maintainer).)
 
 
 THE PROBE CONSOLE APPLICATION - tests/CodeBrix.Ollama.ModelManager.Probe - is
@@ -2114,8 +2505,13 @@ a real model, and the live tests must not pay for anything twice.
                              and neither library may grow a dependency to let
                              them.
 
-  TestGates.cs               the three environment variable NAMES as consts,
-                             so a gate is never spelled out in a test file.
+  TestGates.cs               the four environment variable NAMES as consts
+                             (the fourth, PerformanceTests, since
+                             2026-11-30), so a gate is never spelled out in a
+                             test file. The two exceptions are honest about
+                             it: MuseCocoLiveTests and VoxCpm2TokenizerTests
+                             spell out the MuseCoco gate and the speech store,
+                             whose consts live in the EndToEnd project.
 
   TestVectors.cs             the paths of the linked conformance assets beside
                              the test assembly - test-vectors/
@@ -2313,9 +2709,10 @@ valid before and after.
 THE ONNX ROAD, AT A GLANCE
 ==========================
 Running ONNX models is the second road through ModelRunner and it was built in
-seven pieces. The sections that describe them run from here to PERFORMANCE
-BUDGETS below; this is the map, so that nobody has to read all of them to find
-one thing.
+seven pieces, with an eighth - the convolutions and the speech drivers - on
+2026-11-30. The sections that describe them run from here to PERFORMANCE
+BUDGETS below, plus TEXT TO SPEECH (maintainer) after them; this is the map, so
+that nobody has to read all of them to find one thing.
 
   WHAT IT IS MADE OF, bottom to top:
     CodeBrix.Ollama.Core        the ONNX codec and its protobuf reader and
@@ -2326,9 +2723,11 @@ one thing.
                                 guard, when to bump it, the surface hash and
                                 the two-package release check
     ModelRunner/Onnx/           the interpreter: the graph loader, the plan, the
-                                buffer arena, and 37 kernels. THE MANAGED ONNX
-                                ENGINE (next) and THE CONTRIBUTED AND QUANTIZED
-                                OPERATORS
+                                buffer arena, and 43 operators (44 kernel
+                                files, the 44th the fused matrix multiply the
+                                plan optimizer makes). THE MANAGED ONNX ENGINE
+                                (next), THE CONTRIBUTED AND QUANTIZED OPERATORS
+                                and THE CONVOLUTION OPERATORS
     ModelRunner/Drivers/SkyTnt/ the MIDI driver, and ModelRunner/Midi/ the
                                 Standard MIDI File writer and reader, which is
                                 OURS and not a port. THE MIDI GENERATION DRIVER
@@ -2336,6 +2735,13 @@ one thing.
                                 the text driver and the managed byte-level BPE
                                 tokenizer. THE TEXT GENERATION DRIVER and THE
                                 MANAGED BYTE-LEVEL TOKENIZER
+    ModelRunner/Drivers/Snac/, Drivers/VoxCpm2/ and Audio/
+                                the SNAC decoder (which Maya1 decodes with) and
+                                the whole of VoxCPM2 on this road, the
+                                SentencePiece-style tokenizer VoxCPM2 reads,
+                                and the WAV writer. TEXT TO SPEECH (maintainer).
+                                Maya1's language model and all of Qwen3-TTS are
+                                on the GGUF road
 
   WHAT HOLDS IT UP, and what each one needs to be rebuilt:
     THE ONNX OPERATOR ORACLES        199 checked-in cases and 18 refusals, made
@@ -2351,6 +2757,18 @@ one thing.
                                      venv
     THE FOUR TOLERANCE CLASSES       what a comparison is allowed to assert, and
                                      the evidence under each bar
+    THE CONVOLUTION TESTS            graphs the tests write themselves, held to
+                                     a plain C# reference, every refusal named.
+                                     OFFLINE; no venv, no oracle script
+    THE SNAC REFERENCE               a double-precision C# decoder written from
+                                     the publisher's layers.py, sharing no code
+                                     with the export or the engine. GATED, two
+                                     synthetic checkpoints and the published
+                                     weights out of the speech store
+    THE VoxCPM2 FIXTURES             a reduced copy of the publisher's
+                                     tokenizer and ten PROVISIONAL vectors.
+                                     OFFLINE, plus one gated member on the
+                                     whole tokenizer
 
   WHAT IS TRUE OF ALL OF IT, and must stay true:
     * ModelRunner declares ZERO NuGet dependencies and loads no native library
@@ -2369,9 +2787,20 @@ one thing.
       src/` and `grep -rn "<n>" src/` must find nothing: a model's notation
       format and its prompt conventions belong to the consumer.
       `grep -ril skytnt src/CodeBrix.Ollama.ModelRunner/Onnx/` and the same for
-      midi and mupt must find nothing at all - the engine knows no model.
+      midi and mupt must find nothing at all - the engine knows no model. The
+      same holds for snac, voxcpm, maya and qwen3 (checked 2026-12-01). THE
+      SPEECH ENTRY POINTS ARE THE DELIBERATE EXCEPTION ON THE PUBLIC SIDE:
+      Maya1SpeechModel, Qwen3TtsSpeechModel and VoxCpm2SpeechModel and their
+      Options classes are named for their models because each is a specific
+      model's inference, behind the model-neutral ISpeechModel; the contract
+      types name the models only in doc comments that say what a "token" is
+      for each, and Native/MtmdGenAudioType transcribes upstream's enumeration,
+      which names them.
     * EVERY REFUSAL IS AT LOAD and names what it refused. A graph that loads
-      runs.
+      runs. What a graph CANNOT state at load is checked when the tensor
+      arrives - for the convolutions, an input's rank, channel count and
+      length - and an input that does not fit is an InferenceException, not a
+      refusal of the graph.
     * The two libraries never reference each other, in either direction and at
       either level. Only test projects do.
 
@@ -2525,8 +2954,9 @@ rather than pretending it is not there. THIS IS ALSO WHAT MAKES ARM64 AND
 RISC-V CORRECTNESS TESTABLE ON AN x86 MACHINE: every oracle is run on all three.
 
 WHAT IT DOES NOT DO, deliberately, at this stage: no sub-graphs (If, Loop,
-Scan), no training operators, no accelerator, and no contributed operator
-outside the six named below. Each of those is refused by name at load time
+Scan), no training operators, no accelerator, no contributed operator outside
+the six named below, and no convolution over more than one spatial axis (see
+THE CONVOLUTION OPERATORS). Each of those is refused by name at load time
 rather than half implemented.
 
 THE CONTRIBUTED AND QUANTIZED OPERATORS
@@ -2774,6 +3204,87 @@ reproduced on 2026-09-18.
       plus 118 of 118 prompt tokens identical to the bundle's own runtime, both
       on 2026-09-18. A tolerance is what a NUMBER is held to; an identical
       generation is what a MODEL is held to, and both are kept.
+
+THE CONVOLUTION OPERATORS - Conv AND ConvTranspose (2026-11-30)
+---------------------------------------------------------------
+The 42nd and 43rd operators, added because an audio DECODER is made of them:
+the SNAC decoder Maya1 decodes with, and VoxCPM2's audio VAE. Kernels/
+OnnxConvKernel.cs and OnnxConvTransposeKernel.cs are thin; the work is in
+Onnx/OnnxConvolution*.cs and OnnxDepthwiseConvolution.cs. Neither is a port:
+they are written against the ONNX operator specification (ai.onnx, opset 13 to
+23, the engine's range) and held to a plain C# reference.
+
+  WHAT IS IMPLEMENTED     the ONE-DIMENSIONAL form only, [N, C, L] in and out,
+                          float only. kernel_shape, strides, dilations, pads,
+                          group - grouped and depthwise, channel multipliers
+                          included - an optional bias, auto_pad NOTSET or
+                          VALID; ConvTranspose also output_padding and
+                          dilations.
+  WHAT IS REFUSED AT LOAD, by name: more than one spatial axis or a weight of
+                          rank below three; auto_pad SAME_UPPER, SAME_LOWER or
+                          anything unknown; VALID together with non-zero pads;
+                          negative pads or a pads list of the wrong length; a
+                          stride, dilation or group below one, or a group that
+                          does not divide the channels; a kernel_shape that
+                          disagrees with the weight; a COMPUTED weight with no
+                          kernel_shape (how many axes it slides over cannot be
+                          known at load); a weight that is not float, a bias of
+                          the wrong length; ConvTranspose's output_shape (the
+                          padding it implies is not stated exactly enough by
+                          the specification to give every runtime the same
+                          answer); an output_padding below nought or not less
+                          than the stride or the dilation; and any attribute
+                          not on the list.
+  WHAT IS CHECKED AT RUN  InferenceException for an input that is not rank
+                          three, whose channel count is not what the weight
+                          and group expect, or that is too short for its
+                          kernel, stride and padding to give an output.
+  HOW IT IS COMPUTED      A CONSTANT weight is packed once, at load. A
+                          depthwise Conv at stride one takes a direct vector
+                          path (OnnxDepthwiseConvolution). Everything else is
+                          a set of matrix multiplies (OnnxConvolutionGemm) with
+                          the input gathered a block at a time into a panel each
+                          thread owns - at most 256 rows by about 256 columns,
+                          a quarter of a megabyte - and never expanded whole;
+                          the tile is four output channels by four vectors of
+                          positions on 64-bit Arm and three elsewhere, with
+                          fused multiply-adds. A ConvTranspose is split into
+                          one multiply per remainder of the output position by
+                          the stride (OnnxConvolutionPhase), so it is GATHERED
+                          rather than scattered: every output is written once,
+                          nothing is added from two threads, and no tap that
+                          cannot reach a position is multiplied. The vector
+                          path IS the AVX2 path on x86-64 (.NET's Vector is
+                          256 bits there); the scalar path sums in reduction
+                          order and is what it is held to.
+
+THE TESTS ARE THE ENGINE'S OWN AND NEED NO VENV. Unlike every other operator,
+these are not fixtured by generate_fixtures.py: OnnxConvKernelTests,
+OnnxConvTransposeKernelTests and OnnxConvolutionTests build their graphs with
+a small writer of their own (Onnx/OnnxGraphWriter, OnnxTestGraphs,
+OnnxTestMessage, OnnxTestAttribute) and compare every output with
+OnnxConvolutionReference, a direct transcription of the specification's sums,
+on every arithmetic path, every refusal included. THE PUBLISHED SNAC DECODER
+was held to a SECOND, independent reference as well - SnacReferenceDecoder in
+the EndToEnd project, written in double precision straight from the
+publisher's layers.py - and the managed graph matched it to a largest
+difference of 7.153e-7 over the whole waveform (see TEXT TO SPEECH
+(maintainer)).
+
+WHAT IT MEASURED, Release build, Apple M2 Pro, the default six threads (the
+performance cores), from OnnxConvolutionPerformanceTests on 2026-11-30:
+
+    ConvTranspose 1024 -> 512, kernel 16, stride 8, 2,000 positions
+                                     104.5 ms   about 321 GFLOP/s
+    depthwise Conv, kernel 7, 512 channels x 64,000 positions
+                                       2.7 ms
+    pointwise Conv 512 -> 512, 8,000 positions
+                                      11.6 ms
+
+The first is a SNAC decoder's widest layer over about forty seconds of audio's
+worth of frames. The x86-64 path has NOT been run on real hardware - every
+number here is from Arm; the scalar and vector paths agree in the offline
+suite on any machine.
 
 HOW TO ADD AN OPERATOR
 ----------------------
@@ -3460,6 +3971,514 @@ THE HARNESS that produced the load, generation and kernel figures is a throwaway
 console application, not part of this repository; the per-step figures come from
 the gated suite itself with -showLiveOutput.
 
+TEXT TO SPEECH (maintainer) - THE DESIGN, THE GAPS AND WHAT WAS MEASURED
+========================================================================
+Three text-to-speech models, added on 2026-11-30 and 2026-12-01, each taken
+from its publisher's ORIGINAL files and converted by this repository's own
+code - no community conversion is relied on anywhere:
+
+    maya-research/maya1                    a 3B Llama 3 language model that
+      + hubertsiuzdak/snac_24khz           writes SNAC audio codes; 24 kHz
+    Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign   a talker, a code predictor and a
+                                           codec decoder; 24 kHz
+    openbmb/VoxCPM2                        two language models, a diffusion
+                                           transformer and an audio VAE; 48 kHz
+
+THE RULES JEREMY SET FOR THE WORK, and they shaped all of it: ModelManager is
+one-time setup and may use Python only through CodeBrix.Python - and this work
+added NO Python route at all; ModelRunner uses no Python, strictly, and
+everything it runs is inside the package and .NET 10; the audio is rendered to
+a file, whole - there is no streaming; and the publishers' original weights are
+the input, not anyone's conversion of them.
+
+WHICH ROAD EACH MODEL TAKES through ModelRunner, because they do not all take
+the same one:
+
+    Maya1       its language model on the GGUF road (the store's checkpoint
+                conversion of the publisher's safetensors), its codec on the
+                ONNX road (the store's SnacDecoder export)
+    Qwen3-TTS   entirely on the GGUF road: the store converts the checkpoint to
+                a backbone and a projector, the talker runs on the native
+                engine, and the code predictor and codec decoder run inside
+                libmtmd, which the b12891 native carries
+    VoxCPM2     entirely on the ONNX road: the store's VoxCpm2 export writes
+                seven graphs, and the managed engine runs them
+
+So VoxCPM2 runs wherever .NET does, and Maya1 and Qwen3-TTS need a native that
+is at the vendored commit - which, until the five Linux and Windows natives are
+rebuilt, means macOS only (see BEFORE THE NEXT RELEASE).
+
+THE PIECES
+----------
+  ModelManager
+    Convert/Tokenizers, Llama3RopeScaling
+                    what MAYA1 needed: it is a Llama 3 checkpoint with a
+                    byte-level tokenizer.json and llama3 rotary scaling, so the
+                    GGUF conversion grew the tokenizer.json road and the
+                    rope_freqs tensor (CONVERTING TO GGUF (maintainer))
+    Convert/Qwen3Tts/
+                    the two-file Qwen3-TTS conversion, ported from b12891
+                    (same section)
+    Export/Snac/ and Export/VoxCpm2/
+                    the two MANAGED export routes, below
+    Checkpoints/    BUILD for a state dictionary's _metadata, and the
+                    nested-state-dictionary overload (THE PIECES under
+                    CONVERTING TO GGUF (maintainer))
+  ModelRunner
+    Contracts/      ISpeechModel, SpeechRequest, SpeechResult,
+                    SpeechStatistics, SpeechModelMetadata, the three static
+                    entry points, WaveFile and WaveSampleFormat; Options/
+                    holds SpeechGenerationOptions and the three per-model
+                    options classes
+    Speech/         SpeechSeed, SpeechLanguage and SpeechNoise, shared by the
+                    drivers
+    Audio/          the WAV writer and reader
+    Engine/         the token-level path and the embedding-row path, below
+    Native/         the libmtmd and extended-batch binding, below
+    Drivers/        Maya1/, Qwen3Tts/, Snac/ and VoxCpm2/
+    Tokenizers/     SentencePieceBpeTokenizer, VoxCPM2's tokenizer
+
+THE CONTRACT
+------------
+ISpeechModel is IDisposable and IAsyncDisposable, with Metadata
+(SpeechModelMetadata: kind, sample rate, channels, whether it takes a voice
+description, its languages, its inline tags) and ONE method,
+SynthesizeAsync(SpeechRequest, CancellationToken), which hands back the whole
+SpeechResult: the samples (mono float), the rate, the frame count, the
+duration, the seed used, the finish reason (IsTruncated for Length and
+ContextFull), SpeechStatistics, ToWave(format) and SaveAsync(path, format, ct).
+The decisions inside it, each one deliberate:
+
+  * THE ENTRY POINTS ARE PER MODEL, the contract is not. Maya1SpeechModel,
+    Qwen3TtsSpeechModel and VoxCpm2SpeechModel are static classes that load a
+    model's own files and refuse anything else; what they hand back is the
+    one interface. A generic "load any speech model" would have to guess.
+  * THE SEED IS A uint?, and uint.MaxValue is refused on assignment (llama.cpp's
+    "random" sentinel, as SamplingOptions refuses it). Null asks for a fresh
+    seed and the result REPORTS the one used, so any run can be repeated. A
+    seed reproduces the samples on the same files, settings, build and
+    hardware - NOT the publisher's PyTorch output, which draws from different
+    generators in different arithmetic.
+  * SpeechGenerationOptions IS ALL NULLABLE OVERRIDES of each model's own
+    defaults - Temperature, TopP, TopK, RepetitionPenalty, MaxNewTokens,
+    MinNewTokens - and a model that has no such knob REFUSES it by name rather
+    than ignoring it (VoxCPM2 refuses the four sampling ones).
+  * A "TOKEN" IN SpeechStatistics MEANS WHAT THE MODEL MEANS: a language-model
+    token for Maya1, an 80 ms frame for Qwen3-TTS, a 0.16 s patch for VoxCPM2.
+    The doc comments say so per model; PromptDuration reads about nought on
+    Metal for the same reason as the text path (the decode call returns before
+    the GPU finishes, so the time lands in the first sampling step).
+  * ONE SYNTHESIS AT A TIME per loaded model; a second concurrent call is an
+    InferenceException, not a queue - the same rule as generation.
+  * SEEDED NOISE IS OURS AND DOCUMENTED: Speech/SpeechNoise is xoshiro256**
+    started through SplitMix64, with the Box-Muller transform, pinned in
+    SpeechNoiseTests, and it is what SNAC's noise inputs and VoxCPM2's
+    diffusion noise are drawn from.
+
+THE WAV WRITER (WaveFile, WaveSampleFormat) is written against the published
+RIFF/WAVE format and is not a port. Pcm16 is format tag 1 with a 44-byte
+header: each sample clamped to [-1, 1], multiplied by 32767 in double and
+rounded to nearest with ties away from zero, so -32768 is never written, and
+NaN becomes 0. Float32 is format tag 3 with an 18-byte fmt chunk (cbSize 0) and
+a fact chunk holding the frame count - a 58-byte header - and is bit-exact and
+unclamped. Samples are interleaved and must be whole frames; a RIFF size over
+4 GiB is an ArgumentException and a bad channel count, rate or format an
+ArgumentOutOfRangeException, checked BEFORE a file is opened. A write that
+fails or is cancelled part of the way deletes what it wrote; the stream
+overload leaves the stream open. Only the writing is public; the reader is
+internal, for the tests. File writing is async-only, like MidiFile.
+
+THE TWO GGUF-ROAD SEAMS, BOTH INTERNAL ON PURPOSE
+-------------------------------------------------
+A speech model's language model writes audio codes, not text, so nothing in
+GenerationOptions - stop strings, grammars, UTF-8 assembly - applies to it, and
+what it needs instead would have been a second set of semantics on
+IRunningModel that the managed ONNX road would then have to honour or refuse.
+IRunningModel IS UNCHANGED. The seams live in Engine/ where only drivers inside
+the assembly can reach them.
+
+  THE TOKEN-LEVEL PATH (RunningModel.Tokens, TokenGenerationRequest / Result /
+  Update, TokenSamplerOrder, EngineSamplerChain.Tokens), Maya1's: the prompt
+  goes in as token ids EXACTLY as given, with no beginning-of-sequence token
+  added; stop tokens of the caller's own, and whether the vocabulary's
+  end-of-generation tokens stop as well; a minimum length during which the
+  stop tokens are held back; whether the repetition penalty sees the PROMPT
+  too (the text path's sees only what the request generated); prompt-cache
+  reuse; and the sampler ORDER - Engine (the existing chain: top-k, typical,
+  top-p, min-p on the unscaled logits, temperature last) or Transformers
+  (penalties, stop block, temperature FIRST, then top-k, top-p, min-p,
+  typical, draw - generate()'s order at transformers 4.57, from which the
+  order alone was taken). The difference is not cosmetic: top-p computed
+  before or after temperature keeps sets of different sizes.
+
+  THE EMBEDDING-ROW PATH (RunningModel.Rows, EngineHandles), Qwen3-TTS's: a
+  driver that feeds rows of floats rather than token ids and runs its own
+  loop gets the model's worker thread with the native handles inside each
+  piece of work, the request gate for the whole multi-step request (taken
+  without waiting, so a busy model refuses), the abort flag wired to its
+  token, the same mapping of a failed batch to exceptions as the token loop,
+  and a place to hang native resources that point into the model - the
+  libmtmd context - so they are released on the worker before the context and
+  the model are. Rows are not tokens, so such a request is not recorded in the
+  prefix cache and the cache forgets the previous one. The rows go in through
+  b12891's extended batch (llama_batch_ext_*) and llama_process.
+
+  THE RepeatLastN FIX, A PUBLIC BEHAVIOUR CHANGE. SamplingOptions.RepeatLastN
+  = -1 is documented as "the whole context", and it used to be passed straight
+  to llama_sampler_init_penalties, which clamps a negative window to nought -
+  and nought DISABLES the penalty. So every caller who asked for a penalty over
+  the whole context got no penalty at all. EngineSamplerChain.PenaltyWindow now
+  turns -1 into the context's length (any other negative, and nought, still
+  mean no penalty). Found by the speech work, fixed for the text path too, and
+  pinned by EngineSamplerChainTests. A caller who had -1 set now gets the
+  penalty they asked for, which changes what they generate.
+
+THE libmtmd BINDING
+-------------------
+Native/NativeMethods.Mtmd.cs binds twelve libmtmd entry points and
+NativeMethods.BatchExt.cs nine more - the extended batch, llama_process and the
+two token-embedding getters patch 001 exports - twenty-one in all, every one of
+which the smoke test requires. The structs MtmdContextParams (96 bytes),
+MtmdGenInp (112), MtmdGenOut (64), MtmdGenAudioInfo (32), MtmdGenStateParams
+(4) and LlamaEmbd (24) were measured with clang on arm64 AND x86_64, and
+NativeMtmdTests pins every size and offset against the C compiler, reads the
+defaults back, checks the projector loader's refusal of a non-projector, and
+holds the token-embedding rows to the whole table. NativeLog.InstallMultimodal
+gives libmtmd's own logger the library's handler; it is called by the first
+user of libmtmd rather than at load, because a pre-libmtmd native has no such
+entry point and the loader's explanation must not become an
+EntryPointNotFoundException. THE DRIVER USES THE LOW-LEVEL GENERATION API
+(mtmd_gen_*), not upstream's helper pipeline, because the helper cannot build
+the reference's VoiceDesign prompt; the helper is still exported and the smoke
+test requires it, so a library that lost it fails the gate rather than a user.
+
+THE TWO MANAGED EXPORT ROUTES
+-----------------------------
+Both are ExportRoute members that the automatic choice NEVER picks - name them
+- and both read the checkpoint with this library's own restricted readers,
+build the graph with the codec, record DerivedProvenance like every derived
+bundle (tool CodeBrix.Ollama.ModelManager, the managed tool name), write
+through the system temporary directory before storing (so the TMPDIR advice
+applies), and need NO Python: AllowRemoteCode is ignored, nothing a publisher
+ships is executed, and no module is imported.
+
+  ExportRoute.SnacDecoder = 6
+    SOURCE         a SNAC config.json (the constructor's keys, defaults
+                   applied) and model.safetensors or pytorch_model.bin -
+                   safetensors wins, no shards. attn_window_size must be null,
+                   so the 32 and 44 kHz models, which have local attention,
+                   are NotSupportedException. Decoder only.
+    PRECISION      FP32 only; anything else is ArgumentException before a byte
+                   is read.
+    WRITES         "<source>:onnx" by default: snac_decoder.onnx (opset 17, IR
+                   8, about 52.6 MB with the weights inside it) and
+                   snac_decoder.json, format codebrix.snac-decoder.v1 -
+                   sampling_rate, hop_length, latent_dim, codebook_size,
+                   codebook_dim, vq_strides, decoder_dim, decoder_rates, noise,
+                   depthwise, the length symbol T0, inputs and outputs with
+                   their dims and length per T0, the codes' range 0..4095,
+                   noise_length_per_n [8, 64, 256, 512], source and reference.
+    THE GRAPH      codes_0 [1, T0], codes_1 [1, 2 T0], codes_2 [1, 4 T0]
+                   (int64) and noise_0..3 [1, 1, 32 / 256 / 1024 / 2048 T0]
+                   (float) in; audio [1, 1, 2048 T0] out. Add, Conv,
+                   ConvTranspose, Expand, Gather, Mul, Reshape, Sin, Tanh,
+                   Transpose, Unsqueeze. Weight normalization is FOLDED at
+                   export by torch's dim=0 rule, from either weight_g /
+                   weight_v or parametrizations.weight.original0 / original1;
+                   the Snake activation's reciprocal is precomputed. EVERY
+                   TENSOR IS ACCOUNTED FOR: of the 269 in the published file,
+                   142 are used and 127 skipped by name (the encoder and the
+                   quantizers' in_proj); an unknown one is refused.
+    THE NOISE      SNAC adds Gaussian noise after every upsampling block AT
+                   INFERENCE TOO, so the publisher's decoder writes different
+                   audio for the same codes on every call. Here the noise is an
+                   INPUT, filled from a seed by the runner, so a run repeats.
+    PROGRESS       exporting, collecting, writing manifest, success.
+    PROVENANCE     the settings route, requestedRoute, precision,
+                   allowRemoteCode, executionProvider (empty) and
+                   sourceRevision; the source's licence (MIT) carried over.
+    ERRORS         ArgumentException (precision), NotSupportedException
+                   (local attention), CheckpointFormatException (a bad config,
+                   no checkpoint, a tensor missing, unknown, of the wrong shape
+                   or not F32), PickleRefusedException, ModelManagerException
+                   (the name is taken and Overwrite is not set).
+    ReduceOnnxAsync has nothing to do to it: there is no MatMul in the graph.
+
+  ExportRoute.VoxCpm2 = 7
+    SOURCE         config.json, model.safetensors (BF16) and audiovae.pth (a
+                   PyTorch zip pickle holding {"state_dict": ...}, read through
+                   the nested-state-dictionary overload). The publisher's
+                   tokenization_voxcpm2.py is neither copied nor run, and
+                   config.json is not copied.
+    PRECISION      "int8" - the linear layers of the four transformer stacks as
+                   MatMulNBits, 8-bit, block 32, symmetric, no stored zero
+                   point (so 128), everything else float32, about 3.26 GB - or
+                   "fp32", genuinely all float32, about 9.2 GB, which does NOT
+                   run on a 16 GB Mac. Anything else is ArgumentException.
+                   ExportOptions.Precision DEFAULTS TO "fp32", so a caller who
+                   wants the size that runs must ask for "int8" (whether the
+                   route should refuse anything but int8 is an open question
+                   for Jeremy).
+    WRITES         seven graphs, each with its .onnx.data side file -
+                   voxcpm2_text_embedding (602 MB), voxcpm2_base_lm (1,499 MB:
+                   28 layers and the FSQ, with a key/value cache
+                   past_key_values.<l>.key/value -> present.<l>.key/value of
+                   [1, 2, positions, 128]), voxcpm2_residual_lm (458 MB),
+                   voxcpm2_local_encoder (242 MB), voxcpm2_local_dit (243 MB),
+                   voxcpm2_heads (34 MB) and voxcpm2_audio_vae_decoder (183 MB,
+                   48 kHz) - plus voxcpm2.json (format codebrix.voxcpm2.v1,
+                   every graph, constant and step of the loop) and copies of
+                   tokenizer.json, tokenizer_config.json and
+                   special_tokens_map.json. The VAE ENCODER, which only voice
+                   cloning needs, is not exported.
+    ATTENTION      GroupQueryAttention throughout, and the local encoder and
+                   the local DiT use it with causal=0 - which the managed
+                   engine implements and STOCK ONNX RUNTIME DOES NOT. These
+                   graphs are therefore this package's to run, not a portable
+                   export.
+    PROVENANCE     route, precision, sourceRevision and linearWeights
+                   (MatMulNBits-8bit-block32-symmetric or float32).
+    PROGRESS       exporting, then "exporting <file>" per file, collecting,
+                   writing manifest, success.
+    ERRORS         CheckpointFormatException (the wrong architecture, a file
+                   missing, a tensor missing, unknown or of the wrong shape);
+                   NotSupportedException (use_mup, a rope scaling other than
+                   LongRoPE, the DiT's mean mode, the VAE's noise block or
+                   other conditioning).
+
+THE THREE DRIVERS
+-----------------
+  MAYA1 (Drivers/Maya1/, entry point Maya1SpeechModel). The prompt is
+  [128259, 128000] + tokenize('<description="D"> T', no specials added,
+  specials parsed) + [128009, 128260, 128261, 128257]; a '"' in the
+  description becomes "'"; a control token in the text other than the twenty
+  expressive tags is refused. Sampling is the model card's - temperature 0.4,
+  top-p 0.9, top-k 50, repetition penalty 1.1 over the whole prompt AND output
+  (no window), at most 2048 new tokens (about 24.8 s), at least 28 - in
+  transformers' order, through the token-level path, stopping ONLY on 128258.
+  The output is cut at end-of-speech, the audio codes 128266..156937 kept, an
+  incomplete last frame dropped, each 7-slot frame split over SNAC's three
+  levels (slot 0 | slots 1, 4 | slots 2, 3, 5, 6) as (id - 128266) mod 4096,
+  decoded, and the first 2048 samples dropped when there is more than one
+  frame, as the card's batch path does. LOAD CHECKS: the GGUF has 156,960
+  tokens and tokenizes <custom_token_3>, <custom_token_2> and <laugh_harder> to
+  128259, 128258 and 156952; the SNAC bundle is codebrix.snac-decoder.v1 at
+  24,000 Hz with 4096 codebooks, levels 1 / 2 / 4 and 2048 samples a frame.
+
+  QWEN3-TTS (Drivers/Qwen3Tts/, entry point Qwen3TtsSpeechModel). The prompt is
+  built in C# as embedding ROWS - the reference VoiceDesign layout exactly,
+  each row a text row plus a codec row - because upstream's helper cannot build
+  it; the talker's code is sampled in C# from its 3,072 codec logits, over the
+  2,048 audio codes and end-of-speech only, not through the engine's chain
+  (repetition penalty 1.05, end-of-speech held back for the first two frames,
+  temperature 0.9, top-k 50, top-p 1.0, transformers' order); and the code
+  predictor and code2wav run in libmtmd through the low-level generation API,
+  code2wav in windows of 72 frames. The variant is told at load: a speaker
+  encoder in the projector means Base, otherwise the model name decides, and
+  CustomVoice is refused. Languages are the ten the vocabulary holds.
+
+  VOXCPM2 (Drivers/VoxCpm2/, entry point VoxCpm2SpeechModel). The text is
+  "(" + description + ")" + text - ASCII parentheses, no space, the description
+  stripped, whitespace collapsed by Python's own definition of whitespace -
+  as the publisher's cli.py build_final_text writes it; tokenized by
+  SentencePieceBpeTokenizer (a general SentencePiece-style BPE with byte
+  fallback read out of tokenizer.json, written against tokenizers' merge rule,
+  not a port), multi-character CJK tokens split into characters, then
+  <|audio_start|> (101), no beginning-of-sequence token. Each 0.16 s patch:
+  the two language models, then ten Euler steps of the diffusion transformer
+  with classifier-free guidance at 2.0, then the stop head. MaxNewTokens is a
+  patch limit (the reference's int(6 L + 10) cap still applies), MinNewTokens
+  defaults to 4 patches (the reference's min_len 2); the language model's
+  cache holds 8192 positions and reaching it is ContextFull. A bad case - an
+  attempt of at least six patches per text token - is retried with seed + k,
+  up to three attempts. Audio over 200 latent frames (8 s) is decoded in
+  chunks with 21 frames of left context, which matched a whole decode to
+  3.7e-8. LOAD REFUSALS (ModelLoadException): a voxcpm2.json that is not
+  codebrix.voxcpm2.v1, constants that disagree with each other, a graph whose
+  inputs and outputs differ from the file.
+
+THE GAPS - WHERE THIS PARTS FROM THE PUBLISHERS' OWN CODE, ON PURPOSE OR NOT
+----------------------------------------------------------------------------
+  Maya1, top-k                    KEEPS EXACTLY k; transformers keeps every
+                                  token tied with the k-th.
+  Maya1, random numbers           llama.cpp's sampler RNG, not PyTorch's: a
+                                  seed repeats here and nowhere else.
+  Maya1, stop                     only end-of-speech (128258) stops, although
+                                  the GGUF marks 128009 end-of-generation too -
+                                  the card stops on 128258 alone.
+  Maya1, the extra BOS            the publisher's OLDER code fed a second
+                                  beginning-of-sequence token; the current
+                                  card does not, and neither does this by
+                                  default (Maya1Options.PrependExtraBos).
+  SNAC, the noise                 an input filled from a seed, where the
+                                  publisher draws it afresh on every call; the
+                                  distribution is the same.
+  Qwen3-TTS, the frame limit      2048 frames by default where the reference
+                                  allows 8192 - 2048 fits the default 4096
+                                  context with a cache of about 470 MB.
+  Qwen3-TTS, Base                 a SANITY PATH only: the non-streaming layout
+                                  with no speaker row and no reference voice,
+                                  since voice cloning is not offered.
+                                  CustomVoice is refused outright.
+  Qwen3-TTS, random numbers       two streams from one seed: the talker's
+                                  (xoshiro256**, here) and the code
+                                  predictor's (libmtmd's mt19937, on the
+                                  projector's graph).
+  Qwen3-TTS, the code predictor's UPSTREAM IGNORED IT - every acoustic code was
+  temperature                     drawn at 1.0 - and patch 002 applies the
+                                  reference's 0.9 on the graph. A native
+                                  without the patch still speaks, a little
+                                  differently, and the gated live test
+                                  the_code_predictors_temperature_reaches_the_
+                                  projector FAILS on it: at one seed it
+                                  requires 0.9 and 1.0 to give different
+                                  frames.
+  VoxCPM2, the noise and the      xoshiro256** and Box-Muller in float32, where
+  arithmetic                      the reference draws torch.randn and computes
+                                  in bfloat16: a seed does not reproduce the
+                                  reference's waveform sample for sample.
+  VoxCPM2, the tokenizer's check  PROVISIONAL. The ten vectors in
+  vectors                         Fixtures/VoxCpm2/vectors.json come from two
+                                  independent standard-library Python
+                                  re-implementations of the recipe, which agree
+                                  on all ten - neither is Hugging Face
+                                  tokenizers, which is installed nowhere here.
+                                  Confirm them with LlamaTokenizerFast and the
+                                  publisher's mask_multichar_chinese_tokens
+                                  before treating them as the reference's.
+  VoxCPM2, causal=0 attention     runs on this engine only, see above.
+  VoxCPM2, what it does not take  sampling options (refused by name), a
+                                  language (only checked against the list: the
+                                  model reads it from the text), prompt or
+                                  reference audio (no cloning, no
+                                  continuation).
+  Qwen3-TTS conversion            two ulp-level differences from ggml-org's
+                                  published Base GGUF, both explained under
+                                  WHAT WAS MEASURED below.
+
+THE SPEECH STORE, AND HOW IT IS TESTED
+--------------------------------------
+Offline, the suites test everything that can be tested without the publishers'
+weights: the contract, the noise, the WAV writer and reader, each driver's
+prompt, frame, sampler and bundle logic over stand-ins, the convolutions, the
+token and row paths through the conformance model, the libmtmd structures, and
+both managed export routes over small synthetic checkpoints.
+
+WITH THE WEIGHTS, the tests read a STORE A MAINTAINER HAS ALREADY FILLED, named
+by CODEBRIX_OLLAMA_SPEECH_STORE; nothing in them downloads or converts anything
+but the SNAC export test. What the EndToEnd classes expect in it, by name
+(Infrastructure/SpeechStore.cs and VoxCpm2SpeechLiveTests):
+
+    hf.co/maya-research/maya1:gguf
+    hf.co/hubertsiuzdak/snac_24khz and hf.co/hubertsiuzdak/snac_24khz:onnx
+    hf.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign:<commit>-gguf
+    hf.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base:<commit>-gguf   (optional; skipped
+                                                          when absent)
+    hf.co/openbmb/VoxCPM2:<commit>-onnx
+
+with the commits the test files pin. samples/SpeechModelTester is the other
+way in, and the one meant for people: it pulls each publisher's repository at a
+pinned commit into a store, converts or exports it, and synthesizes - see
+EXTRAS-README.txt and the sample's own README.txt. IT NAMES WHAT IT DERIVES
+"<commit>-gguf" and "<commit>-onnx", so a store it filled holds the Qwen3-TTS
+and VoxCPM2 names above (its pins are the same commits) but NOT the Maya1 and
+SNAC ones, which are the store's DEFAULT names: hf.co/maya-research/maya1:gguf
+is what ConvertToGgufAsync calls a conversion of hf.co/maya-research/maya1 when
+it is given no OutputName, and the two SNAC names are what SnacDecoderLiveTests
+pulls and exports. Point that test at the same store first, and convert Maya1
+once without a name.
+
+    Maya1SpeechLiveTests       the card's prompt vectors against the real
+                               tokenizer; the card's sentence twice with one
+                               seed (identical samples) and a shorter one
+    Qwen3TtsSpeechLiveTests    the reference's prompt slicing against the real
+                               tokenizer; two described voices, repeatable;
+                               the patched code-predictor temperature; a
+                               refused concurrent call and a cancellation that
+                               leaves the model usable; Base without a
+                               description (skips without the Base pair)
+    VoxCpm2SpeechLiveTests     one sentence in two designed voices, ended by
+                               the stop head, 48 kHz, a seed repeating itself
+    SnacDecoderReferenceTests  the managed SNAC graph against
+                               SnacReferenceDecoder (double precision, from
+                               layers.py): two synthetic checkpoints - an odd
+                               stride and depthwise, and full width with the
+                               legacy weight_g / weight_v names - on the live
+                               gate alone, and the published weights out of
+                               the store
+
+Every one of them leaves its WAV files behind (CODEBRIX_OLLAMA_SPEECH_OUTPUT_DIR
+or the store's own tmp/ folder) so that a person can LISTEN; what a test can
+check without a listener is length, level, pitch, the stop and repeatability.
+
+    export TMPDIR=<a folder on the store's volume>
+    CODEBRIX_OLLAMA_RUN_LIVE_TESTS=1 \
+    CODEBRIX_OLLAMA_SPEECH_STORE=<the store> \
+    tests/CodeBrix.Ollama.EndToEnd.Tests/bin/Release/net10.0/\
+CodeBrix.Ollama.EndToEnd.Tests -showLiveOutput \
+        -class CodeBrix.Ollama.EndToEnd.Tests.Qwen3TtsSpeechLiveTests
+
+Run one class at a time: the talker is 3.5 GB at BF16 and VoxCPM2's graphs
+3.3 GB, and VoxCPM2 takes minutes.
+
+WHAT WAS MEASURED, 2026-11-30 AND 2026-12-01, ON THE APPLE SILICON MAC MINI
+---------------------------------------------------------------------------
+M2 Pro, 10 cores, Release builds, the GGUF models on Metal with GpuLayers left
+to the engine.
+
+    Qwen3-TTS 1.7B conversion      about 23 s (the text-projection fold about
+                                   16 s of it), about 380 MB peak
+    ... against ggml-org's         310 of 311 backbone tensors BYTE-IDENTICAL;
+    published Base GGUF            token_embd's folded rows differ in 0.044% of
+                                   values, by about one bf16 ulp, from
+                                   summation order; the projector's shared
+                                   tensors identical but five ffn_down F32
+                                   tensors (a newer upstream). That GGUF was
+                                   pulled once as a reference, by Jeremy's
+                                   decision, and is still in the local store as
+                                   hf.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF
+                                   (about 4.1 GB); no test uses it
+    SNAC 24 kHz export             52.6 MB graph; against the C# reference on
+                                   the published weights, largest difference
+                                   7.153e-7
+    VoxCPM2 export, int8           15 s, 0.96 GB peak; each graph loads in 0.04
+                                   to 0.40 s
+    Maya1                          21 to 24 tokens a second against about 82
+                                   tokens per second of audio, so about four
+                                   times slower than real time overall; the
+                                   SNAC decode takes about 0.3 of the audio's
+                                   own length (2.5 s for 8.5 s); the first load
+                                   23.8 s, about 0.8 s after
+    Qwen3-TTS VoiceDesign          two described voices, each ended by
+                                   end-of-speech, about real time (RTF ~1.0)
+                                   in the live test, bit-exact on a repeated
+                                   seed; median pitch 197 Hz (a warm female
+                                   voice) against 140 Hz (a gruff male one).
+                                   Through samples/SpeechModelTester on
+                                   2026-12-01: FASTER than real time, about 20
+                                   frames a second against 12.5 per second of
+                                   audio (RTF 0.79 to 0.94, code2wav 0.18 to
+                                   0.27 of it); load 6 to 6.5 s cold, 0.6 to
+                                   1.3 s warm
+    VoxCPM2                        about 3 s of computation per patch - about
+                                   twenty times slower than real time, nine
+                                   tenths of it in the diffusion transformer;
+                                   about 3.3 GB held. A woman's voice 4.96 s
+                                   (median pitch 241 Hz) and a man's 4.80 s
+                                   (151 Hz), both ended by the stop head with
+                                   no retries, about 95 s each. Through
+                                   samples/SpeechModelTester: 1 min 42 s for
+                                   4.96 s of audio (RTF 19.6 to 21.6), load 1.2
+                                   to 4.3 s, process peak 3.4 to 4.0 GB; the
+                                   int8 export 18 files, 3.27 GB
+    All three                      bit for bit repeatable per seed, across
+                                   processes (samples/SpeechModelTester's
+                                   offline re-runs write the same samples)
+
+NOT MEASURED: any of it on x86-64, on Linux or on Windows; Maya1 and Qwen3-TTS
+on any platform but osx-arm64 (they cannot load a native elsewhere until the
+five are rebuilt); a Qwen3-TTS CustomVoice checkpoint; VoxCPM2 at fp32.
+
 THE Core PROJECT
 ================
 src/CodeBrix.Ollama.Core is the third project in this repository and the only
@@ -3615,6 +4634,16 @@ THE TWO-PACKAGE RELEASE CHECK
 -----------------------------
 Run this before publishing, and after any change to either pack recipe. It takes
 a couple of minutes and it is the only thing that proves what a consumer gets.
+BEFORE THE NEXT RELEASE, under PACKAGING AND PUBLISHING, comes first: as long
+as anything on that list is open, there is nothing to publish.
+
+  0. Confirm that EVERY shipped native is at the vendored commit: no OUT OF STEP
+     banner or entry left in llama-native-tools/BUILD-PROVENANCE.txt, its seven
+     RID entries naming the commit llama-native-tools/llama.cpp/UPSTREAM.txt
+     names and every patch in llama-native-tools/patches/, and
+     src/CodeBrix.Ollama.ModelRunner/Native/SHA256SUMS regenerated from the
+     seven files actually under runtimes/. The packed package cannot show a
+     native that is out of step - only loading it can.
 
   1. Pack both libraries into a scratch feed, and point NUGET_PACKAGES at a
      scratch folder too, so the machine's real package cache is left alone:
@@ -3664,6 +4693,52 @@ a couple of minutes and it is the only thing that proves what a consumer gets.
 
 PACKAGING AND PUBLISHING
 ========================
+Read the checklist first; the rest of this section is how packing works.
+
+BEFORE THE NEXT RELEASE - WHAT IS STILL OPEN (as of 2026-12-01)
+---------------------------------------------------------------
+Nothing may be published while item 1 is open. Delete an item in the same
+change that closes it.
+
+  1. *** REBUILD THE FIVE OUT-OF-STEP NATIVES AT b12891, WITH BOTH PATCHES. ***
+     The vendored snapshot and the managed binding are at b12891 (ce94c097);
+     these five shipped natives are still the b10221 builds, and the loader
+     refuses every one of them:
+
+         linux-x64       linux/build.sh       (manylinux container, native)
+         linux-arm64     linux/build.sh       (container under qemu-user)
+         linux-riscv64   linux/build.sh       (container under qemu-user)
+         win-x64         windows\build-win-x64.ps1
+         win-arm64       windows\build-win-arm64.ps1 (cross-built on x64, as
+                         before, or natively on an ARM64 machine)
+
+     For each: build from llama-native-tools/llama.cpp/ with the CURRENT
+     scripts, which apply patches/001-export-tok-embd-rows.patch and
+     002-qwen3tts-subtalker-temperature.patch to a scratch copy - a build
+     WITHOUT patch 001 fails the shared smoke test, which requires
+     llama_model_get_tok_embd_rows, and that is the gate working, not
+     something to work round. Pass the whole gate (240 LLAMA_API and 120
+     MTMD_API exports plus the extras, the smoke test, model regeneration,
+     conformance); adopt the library with LICENSE-LlamaCpp.txt; store the
+     unstripped twin; replace the RID's OUT OF STEP entry in
+     BUILD-PROVENANCE.txt (with its "Patches applied" line); regenerate
+     src/CodeBrix.Ollama.ModelRunner/Native/SHA256SUMS. These scripts have NOT
+     been run since the libmtmd and patch changes, so expect first-run
+     findings as at b10221. Then RUN THE OFFLINE ModelRunner SUITE ON EACH
+     PLATFORM THAT CAN EXECUTE IT - linux-x64 and win-x64 at least - because
+     NativeDefaultsTests and NativeMtmdTests are what prove the b12891 struct
+     layouts against that platform's compiler. When all five are in, remove
+     the banner at the top of BUILD-PROVENANCE.txt and the STATUS block in
+     llama-native-tools/README.txt, and update THE STATE OF THINGS and THE
+     b12891 RE-VENDOR here.
+  2. THIRD-PARTY-NOTICES.txt must describe b12891 as built: the llama.cpp
+     entry's version, its "Modifications" naming both patches, and the vendor/
+     libraries libmtmd compiles, each with its licence (patches/README.txt
+     records this as pending). Check it, do not assume it.
+  3. Run THE TWO-PACKAGE RELEASE CHECK below, step 0 included, and the gated
+     runs (THE ENVIRONMENT GATE): at the least the GGUF and speech classes on
+     a machine with a b12891 native.
+
 GeneratePackageOnBuild is true on both libraries, so every build emits a fresh
 .nupkg. To pack deliberately:
 
@@ -3809,7 +4884,11 @@ same kind of reason: these files land in a consuming application's OUTPUT
 FOLDER, where a file named plainly LICENSE collides with any other package that
 ships one there.
 
-WHICH RIDS EXIST TODAY, per llama-native-tools/BUILD-PROVENANCE.txt: OSX-X64
+WHICH RIDS EXIST TODAY, per llama-native-tools/BUILD-PROVENANCE.txt. *** SINCE
+2026-11-30 THEY ARE AT TWO DIFFERENT llama.cpp COMMITS: osx-arm64 and osx-x64
+at b12891 (patched, 2026-12-01), the other five at b10221 and OUT OF STEP - see
+THE b12891 RE-VENDOR below. *** The history that follows is the b10221
+adoption, which is still what the five Linux and Windows files are. OSX-X64
 and OSX-ARM64, both built, gated and adopted on 2026-09-15 - x64 on the Intel
 Mac mini (CPU only), arm64 on the Apple Silicon Mac mini (CPU + Metal). Both
 carry a macOS floor of 13.3. The arm64 run found that the original 11.0 floor
@@ -3861,20 +4940,163 @@ here on purpose:
     llama-native-tools/test-vectors/README.txt
         the synthetic conformance model, why the check is a tolerance and not a
         hash, and how the reference logits were established.
+    llama-native-tools/llama.cpp/UPSTREAM.txt
+        the vendored commit, what was copied and what was not, how to verify
+        the snapshot, and the advisories checked against it.
+    llama-native-tools/patches/README.txt
+        the patches the build applies, and why each exists.
 
 Three facts from those files are worth knowing before you touch anything here.
 The conformance model is NOT third-party content - it is random weights from a
 fixed seed generated in-repo - and it is deliberately absent from
 THIRD-PARTY-NOTICES.txt, because listing it there would be a false statement
 about its origin. The osx-x64 slice is CPU-only by decision AND by necessity: at
-the vendored commit, ggml-metal returned NaN for every logit on that machine's
-Intel UHD 630. And osx-x64 is reproducible EXCEPT for its LC_UUID, so a rebuild
+b10221, ggml-metal returned NaN for every logit on that machine's Intel UHD 630
+(not re-tried at b12891; the slice stays CPU-only by decision). And osx-x64 is
+reproducible EXCEPT for its LC_UUID, so a rebuild
 legitimately produces a different sha256 - compare size, exports and gate
 result, not the hash; the Linux slices behave the same way, differing between
 runs only in the build timestamp baked into codebrix_llama_build_info() and the
 GNU build-id derived from it. The macOS floor is a symbol question, not a stamp: the
 minos value says where dyld will load the file, and only the compile-time
 availability check proves that every symbol it calls exists there.
+
+THE b12891 RE-VENDOR, 2026-11-30 AND 2026-12-01
+-----------------------------------------------
+WHAT MOVED. The vendored snapshot went from b10221 (815a2a59, 2026-08-01, ggml
+0.18.0) to tag b12891 - commit ce94c097bc2e6d8023728ce9f85de8247264d8b7,
+2026-12-01 UTC, llama 1.1.0-dev, ggml 1.1.1 - the newest tag that day, with
+Jeremy's approval. Two reasons: TEXT-TO-SPEECH, because libmtmd (tools/mtmd)
+runs Qwen3-TTS natively from upstream PR #26254 on; and SECURITY, because two
+CVEs in code this library compiles were fixed after b10221 and b10221 was
+affected by both - CVE-2026-116816 (a heap write in the plamo2 tokenizer at
+model load) and CVE-2026-116840 (an integer overflow in the GGUF parser) - and
+the SECURITY REBASE POLICY in llama-native-tools/README.txt requires a
+re-vendor for exactly that. STILL OPEN UPSTREAM at b12891, and worth knowing:
+CVE-2026-116467, an abort in the mirostat samplers on non-finite logits -
+compiled here, bound, but never added to ModelRunner's chain, so not reachable
+through its API (do not expose mirostat without a guard of our own); and
+CVE-2026-17500 / 17501, a null dereference and uncontrolled recursion in
+common/json-schema-to-grammar.cpp - not compiled here, BUT Grammar/ IS A C#
+PORT OF THAT FILE and should be checked for the same recursion (a
+self-referencing schema) and the same null case. UPSTREAM.txt lists every
+advisory that was checked.
+
+WHAT IS VENDORED NOW. The subset grew from 25 MB / 1,467 files to 41.8 MB /
+2,106: vendor/ (minus cpp-httplib, which only common/ uses) because the root
+CMakeLists.txt adds it unconditionally - miniaudio, stb_image, nlohmann/json,
+sheredom's subprocess.h, and xxHash, SHA-1, SHA-256 and rotate-bits under
+hash/ - and tools/mtmd/ minus its CLI programs, test media, tests and Python.
+The wrapper FORCES LLAMA_BUILD_MTMD=ON (libmtmd built and folded in
+whole-archive), MTMD_VIDEO=OFF (no ffmpeg-spawning video helper) and
+GGML_OPENMP_FETCH=OFF (no OpenMP download); none is a pins.env change. The
+export lists of all three platforms carry mtmd_* beside llama_* / ggml_* /
+gguf_* / codebrix_llama_*. LIBMTMD DECODES UNTRUSTED MEDIA IN-PROCESS - WAV,
+MP3 and FLAC through miniaudio, images through stb_image - which is a new
+attack surface for any caller who hands it such files; this package's own
+drivers hand it none, and video needs a decoder the caller supplies. The
+licences of every vendored library are THIRD-PARTY-NOTICES.txt's to record.
+
+THE TWO PATCHES, from 2026-12-01, both for the Qwen3-TTS VoiceDesign driver
+(Jeremy, 2026-11-30: "write it and keep rolling"). They live in
+llama-native-tools/patches/ and every platform's build applies them, in
+filename order, to a SCRATCH COPY of the vendored tree; the vendored source
+itself stays byte for byte upstream and still verifies against it.
+
+    001-export-tok-embd-rows.patch
+        src/llama-ext.h: extern "C" around llama_model_get_tok_embd() and
+        llama_model_get_tok_embd_rows(), which upstream declares LLAMA_API in
+        a C++ header, so they were mangled and no export list took them. The
+        driver builds the talker's prompt rows from rows of the
+        token-embedding table. Linkage only.
+    002-qwen3tts-subtalker-temperature.patch
+        tools/mtmd: the Qwen3-TTS code predictor divides its logits by
+        mtmd_gen_inp::temp before top-k and top-p, as the reference's
+        subtalker temperature (0.9) does; upstream passed the value down and
+        dropped it, so every acoustic code was drawn at 1.0.
+
+A patched binary is no longer plain upstream llama.cpp b12891, which is why
+both patches must be named in the llama.cpp entry of THIRD-PARTY-NOTICES.txt
+(its "Modifications") and on the "Patches applied" line of every RID in
+BUILD-PROVENANCE.txt. THE SHARED SMOKE TEST NOW REQUIRES THE PATCHED SYMBOL:
+llama-native-tools/smoke-test.c lists llama_model_get_tok_embd_rows among its
+required entry points (with the extended batch, llama_process,
+mtmd_gen_state_reset and thirty-one libmtmd entry points, and it calls
+mtmd_default_marker() as proof that libmtmd runs), and the gate's extras list
+has both getters - so a build without patch 001 FAILS ITS GATE rather than a
+user's first synthesis.
+
+WHAT MOVED IN THE BINDING, so that it describes b12891's headers - and the
+loader now refuses any native whose build record does not name ce94c097
+(NativeLibraryLoader.ExpectedUpstreamCommit), which is what turns an
+out-of-step native into a clear NativeLibraryException instead of structures
+read with the wrong layout:
+
+    struct sizes         LlamaModelParams 72 -> 80 (the lazy mode),
+                         LlamaContextParams 160 -> 176 (outputs per sequence
+                         and the expert cache in, the defrag threshold out),
+                         LlamaModelQuantizeParams 56 -> 136 (ten fields,
+                         among them an abort callback),
+                         LlamaSamplerInterface 80 -> 96,
+                         LlamaPerfContextData 48 -> 56, GgmlBackendDevCaps
+                         4 -> 6; every moved field pinned by OFFSET as well
+                         as size in NativeDefaultsTests
+    enumerations         GgmlType F8E4M3 = 43, LlamaFtype MostlyF8E4M3 = 42
+                         (not exposed by the quantizer - see QUANTIZING
+                         (maintainer)), LlamaVocabType Test and Plamo3,
+                         LlamaLoadMode Auto = -1, and the new LlamaLazyMode
+                         and LlamaProcessType
+    signatures           llama_sampler_init_penalties takes the vocabulary
+                         size first; llama_sampler_init_dry lost n_ctx_train
+    defaults             load mode Auto, lazy mode Auto, one output per
+                         sequence, a quantizer buffer cap of 8 GiB
+    deprecations         llama.h now marks five functions DEPRECATED -
+                         llama_batch_get_one, llama_batch_init,
+                         llama_batch_free, llama_encode and llama_decode - in
+                         favour of the extended batch and llama_process. They
+                         are still exported and the gate still requires them,
+                         so the engine keeps calling them; moving the text
+                         path to the extended batch is a change of its own
+
+WHAT WAS ADOPTED. Only the two macOS slices, both built on the Apple Silicon
+Mac mini - osx-x64 by the cross route, its executing checks under Rosetta 2:
+
+    osx-arm64  libcodebrix_llama.dylib  12,561,840 bytes, SHA-256
+        1edaf4e3906ac7fe6d4bde12e140860ffbdb00d6c44c77835888c59f3db229d6
+    osx-x64    libcodebrix_llama.dylib   7,811,008 bytes, SHA-256
+        03dd89e09874ad3bbb7635859eea575274670afe6a2555dc991691f26ca42035
+
+Both passed the whole gate: architecture, 377 of 377 required exports (240
+LLAMA_API, 120 MTMD_API and 17 extras), the exact export surface, the install
+name, system-only dependencies, minos 13.3, the signature, the smoke test (115
+of 115 entry points), byte-identical model regeneration, and conformance on the
+CPU at a largest difference of 1.16e-4 - and, on osx-arm64, on Metal at
+5.94e-4 (1.14e-4 at b10221: ggml-metal now sends this model's small matrix
+multiplies through a half-precision kernel; still inside the tolerance). THE CPU
+SPREAD MOVED from b10221's 4.98e-8 on x64, and it is a PRECISION IMPROVEMENT,
+not a regression: b12891 keeps the F32 operand in F32 against F16 weights where
+b10221 rounded it to F16, and EXPECTED.txt has that F16 rounding baked in.
+test-vectors/README.txt has both explanations and why neither is a reason to
+touch EXPECTED.txt or the tolerance. Every one of the 323 functions the binding
+declares is exported by both. The managed classes ran against the osx-arm64
+file; the osx-x64 file has not been loaded from .NET (no x64 runtime on that
+machine). THE FIRST METAL LOAD after a new native compiles about thirty groups
+of shaders, so it is slower than every load after it. THE dSYM DWARF FILES are
+about 72 MB each (72,056,844 and 73,062,189 bytes) and are stored under
+llama-native-tools/unstripped/, which GitHub warns about on push (over 50 MB);
+they are not packed.
+
+THE FIVE THAT ARE NOT. linux-x64, linux-arm64, linux-riscv64, win-x64 and
+win-arm64 are still the b10221 builds, their BUILD-PROVENANCE.txt entries are
+headed OUT OF STEP, and a banner at the top of that file says so. The build
+scripts were updated for libmtmd and the patches on 2026-11-30 and 2026-12-01
+but have NOT been run at b12891 on either platform - so the first Linux and the
+first Windows build will be the first test of those script changes, the same
+way the first runs at b10221 were (see WHICH RIDS EXIST TODAY above). Until
+they are rebuilt, the GGUF road on those five RIDs fails when the native is
+loaded, with a NativeLibraryException naming the commit - Maya1 and Qwen3-TTS
+with it. The ONNX road never loads the native and still runs there, VoxCPM2
+included. BEFORE THE NEXT RELEASE has the checklist.
 
 
 PROVENANCE AND PORTED SOURCES
@@ -3928,25 +5150,67 @@ published onnx.proto schema and carry no marker, which is correct and is not an
 oversight.
 
 ModelManager ALSO PORTS THE INFERENCE ENGINE'S OWN CHECKPOINT CONVERTER, which
-is a THIRD upstream in the same library and the newest one (2026-09-18). It is
-llama.cpp again - the same MIT licence and the same commit the vendored
-snapshot is at, 815a2a5915f22ce6a760c676389c5dfe8535c08f, which `git describe`
+is a THIRD upstream in the same library (2026-09-18). It is llama.cpp again -
+the same MIT licence, at the commit the vendored snapshot was at until
+2026-11-30, 815a2a5915f22ce6a760c676389c5dfe8535c08f, which `git describe`
 calls b10221 - but it is the PYTHON half of that project, which is not in the
 vendored subset and was read in the same separate clone: convert_hf_to_gguf.py
 and the conversion/ package under it (base.py, llama.py), with gguf-py/gguf/
 {gguf_writer, tensor_mapping, metadata, vocab, quants, utility, constants}.py.
-Twenty files carry the marker, and
+Twenty-three files carry the marker (twenty until 2026-11-30, when
+Llama3RopeScaling, TokenizerJson and TokenizerJsonBpeTokenizerExport joined
+them), and
 
     grep -rl "was previously: .*@b10221" src/
 
-must list exactly those twenty: in ModelManager, Gguf/GgufWriter.cs, the ported
-files under Convert/ and its three sub-folders, and Checkpoints/
-{CheckpointWeights, CheckpointShardIndex}.cs; and in CodeBrix.Ollama.Core,
-Tokenizers/Gpt2MergeTable.cs, which is the merge-table reading of vocab.py,
-lifted out of SpecialVocabulary because a tokenizer on the ModelRunner side has
-to read the same file the same way. They carry NO verbatim header, because those
-upstream Python files carry none - the family rule is to preserve a header where
-there is one and never to invent one.
+must list exactly those twenty-three: in ModelManager, Gguf/GgufWriter.cs, the
+ported files under Convert/ and its Architectures/, Metadata/ and Tokenizers/
+sub-folders, and Checkpoints/{CheckpointWeights, CheckpointShardIndex}.cs; and
+in CodeBrix.Ollama.Core, Tokenizers/Gpt2MergeTable.cs, which is the merge-table
+reading of vocab.py, lifted out of SpecialVocabulary because a tokenizer on the
+ModelRunner side has to read the same file the same way. They carry NO verbatim
+header, because those upstream Python files carry none - the family rule is to
+preserve a header where there is one and never to invent one.
+
+THE SAME CONVERTER AT b12891 IS A SECOND READING OF IT (2026-11-30), for
+Qwen3-TTS, which b10221 cannot convert: conversion/qwen3tts.py and base.py
+with gguf-py/gguf/tensor_mapping.py and metadata.py at tag b12891, read in a
+separate clone at that tag. Eight ModelManager files name it,
+
+    grep -rl "was previously: .*@b12891" src/CodeBrix.Ollama.ModelManager/
+
+six under Convert/Qwen3Tts/ and two that now name both tags - Convert/Metadata/
+ModelMetadata.cs (the general.sampling.* keys) and Convert/Tokenizers/
+Gpt2BpeTokenizerExport.cs (the GPT-2 road's fixes). The same grep over
+ModelRunner finds two driver files that name tools/mtmd/mtmd-helper-gen.cpp at
+b12891 (see WHAT ModelRunner PORTED below).
+
+FOUR MORE UPSTREAMS ARRIVED WITH THE SPEECH WORK in ModelManager, and their
+markers follow the converter's spelling - the upstream PATH and its commit,
+not the project - so they are worth knowing before writing a grep:
+
+  hubertsiuzdak/snac (MIT, the code repository at 8f79a718). Eight files under
+  Export/Snac/ name snac/snac.py, snac/layers.py and snac/vq.py: the decoder's
+  STRUCTURE - its configuration, layers, residual units, Snake activations and
+  quantizer lookups - read so that the graph builder lays the same computation
+  out in ONNX. Nothing is executed. `grep -rl "was previously: snac/" src/`.
+  OpenBMB/VoxCPM (Apache-2.0, commit 300e4260b509066151d623dc9c0aa922cf82232b).
+  Six files under Export/VoxCpm2/ name src/voxcpm/... - the model's
+  configuration, the MiniCPM-4 stacks and their LongRoPE, the local encoder and
+  DiT, the scalar quantization layer and the audio VAE - for the same reason.
+  `grep -rl "was previously: src/voxcpm/" src/`.
+  SLEEF (Boost Software License 1.0), as PyTorch (BSD-3-Clause) uses it.
+  Convert/Qwen3Tts/TorchSingleExp.cs names sleefsimdsp.c's xexpf, the 1.0-ULP
+  single-precision exponential PyTorch's CPU exp and silu kernels call; it is
+  ported so that the folded SnakeBeta parameters are bit-identical to the
+  engine converter's.
+  llama.cpp at b12891, above.
+
+The other files of Export/Snac/ and Export/VoxCpm2/ - the checkpoint plans and
+readers, the weight-norm fold, the block quantizer, the metadata writers and
+the export entry points - carry no marker, correctly: they are this library's
+own plumbing around the ported structure. THIRD-PARTY-NOTICES.txt records each
+upstream with its licence; the file is the authority, this list the map.
 
 THEIR MARKER IS SPELLED DIFFERENTLY from the other two upstreams in this
 library, and it is worth knowing before writing a grep: it names the upstream
@@ -4012,9 +5276,14 @@ Face's transformers; the first fifteen are, as of 2026-09-16: 1 llama.cpp and gg
 backends, 3 Ollama, 4 LLamaSharp (read, not copied), 5 the Go standard library,
 6 agnivade/levenshtein, 7 the Jinja project (read, not copied), and 8 to 14 the
 chat-template fixtures by licensor - Alibaba/Qwen, HuggingFaceTB, Mistral AI,
-Microsoft, DeepSeek, IBM and the Allen Institute for AI. Extend it whenever you
-port anything further; if you rewrite a file until nothing of the original
-remains, remove the marker rather than leave a false attribution.
+Microsoft, DeepSeek, IBM and the Allen Institute for AI. The MuseCoco work
+added 18 to 20 (Microsoft's Muzic, fairseq and the BERT WordPiece tokenizer),
+and the speech work of 2026-11-30 / 12-01 adds - read the file for their
+numbers - SNAC, OpenBMB's VoxCPM, QwenLM's Qwen3-TTS, Maya1, SLEEF and PyTorch,
+the vendor/ libraries libmtmd compiles, the two llama.cpp patches and the move
+to b12891. Extend it whenever you port anything further; if you rewrite a file
+until nothing of the original remains, remove the marker rather than leave a
+false attribution.
 
 THE REFERENCE CLONE lives at ~/GitHome/ollama, at that same commit. It is a
 REFERENCE ONLY - not vendored, not a submodule, and there is deliberately no
@@ -4023,15 +5292,20 @@ the tree.
 
 WHAT ModelRunner PORTED, AND FROM WHOM
 --------------------------------------
-ModelRunner takes code from five upstreams and reads three more without taking
-anything. 151 of its 360 files carry the marker; the marker names the upstream
-project first, so a grep over src/CodeBrix.Ollama.ModelRunner is the index:
+ModelRunner takes code from more upstreams than it started with - five then;
+MuseCoco's and the speech work's are below or in the MuseCoco sections - and
+reads three more without taking anything. 192 of its 501 source files carry the
+marker as of 2026-12-01 (151 of 360 on 2026-09-18); the marker names the
+upstream project first, so a grep over src/CodeBrix.Ollama.ModelRunner is the
+index:
 
     grep -rh 'was previously:' src/CodeBrix.Ollama.ModelRunner | sort | uniq -c
 
-  llama.cpp (MIT, ggml-org/llama.cpp, commit 815a2a5915f22ce6a760c676389c5dfe
-  8535c08f - the same commit the vendored snapshot is at). Native/ transcribes
-  include/llama.h and ggml/include/{ggml.h, ggml-backend.h, ggml-cpu.h,
+  llama.cpp (MIT, ggml-org/llama.cpp - at the VENDORED commit, which was
+  815a2a5915f22ce6a760c676389c5dfe8535c08f, b10221, until 2026-11-30 and is
+  ce94c097bc2e6d8023728ce9f85de8247264d8b7, b12891, now; the binding moved
+  with it). Native/ transcribes include/llama.h, src/llama-ext.h,
+  tools/mtmd/mtmd.h and ggml/include/{ggml.h, ggml-backend.h, ggml-cpu.h,
   ggml-opt.h, gguf.h} into C# structs, enums and LibraryImport declarations -
   declarations only, no algorithm. Grammar/ is a real port of
   common/json-schema-to-grammar.cpp, rule for rule, so the GBNF this library
@@ -4080,6 +5354,54 @@ project first, so a grep over src/CodeBrix.Ollama.ModelRunner is the index:
   name the upstream FILE rather than a project path, because that repository is
   flat and the file is the only address there is: `midi_tokenizer.py@<commit>`
   and `app_onnx.py@<commit>`.
+
+  THE SPEECH UPSTREAMS (2026-11-30 / 12-01). Each driver ports its publisher's
+  REFERENCE INFERENCE - Python that this package never runs - and the markers
+  name the project, the file, the commit and, where it helps, the lines:
+
+    maya-research/maya1 (Apache-2.0, model repository commit
+      b1b9b38ca9decbfcfd6c98ea93dd502bfd0f9572). The five Drivers/Maya1/
+      files port the reference inference written out in the model card,
+      README.md - build_prompt, the generate call's settings,
+      extract_snac_codes and unpack_snac_from_7 - with the token identifiers
+      checked against tokenizer_config.json at 9ba3f6f.
+    QwenLM/Qwen3-TTS (Apache-2.0, commit
+      022e286b98fbec7e1e916cb940cdf532cd9f488e) and the checkpoint
+      Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign at 5ecdb67 (its config.json and
+      generation_config.json, Apache-2.0). Six Drivers/Qwen3Tts/ files: the
+      reference's VoiceDesign prompt layout, its generate loop and talker
+      forward, its variant rule, its language check, its settings and codec
+      identifiers.
+    ggml-org/llama.cpp tools/mtmd at b12891 (MIT). Qwen3TtsSpeechDriver and
+      Qwen3TtsLanguages also follow mtmd-helper-gen.cpp's Qwen3-TTS pipeline
+      and language codes, and Qwen3TtsVocabulary names
+      conversion/qwen3tts.py for the vocabulary layout - at b12887, the one
+      marker in the tree at that tag rather than b12891; check it against
+      b12891 before it is relied on.
+    Hugging Face transformers (Apache-2.0) again, for SAMPLING this time:
+      Qwen3TtsSampler ports the logits processors of
+      generation/logits_process.py at v4.57.3 (repetition penalty, minimum
+      length, suppression, temperature, top-k, top-p), and
+      Engine/EngineSamplerChain.Tokens.cs takes generation/utils.py's processor
+      ORDER at v4.57.1 and nothing else.
+    hubertsiuzdak/snac (MIT, code at 8f79a718). Drivers/Snac/SnacDecoder.cs
+      is SNAC.decode as the exported graph computes it; the export's eight
+      files in ModelManager carry the rest.
+    OpenBMB/VoxCPM (Apache-2.0, commit 300e4260b509...). Eight
+      Drivers/VoxCpm2/ files: the generation loop (voxcpm2.py
+      _generate_with_prompt_cache and _inference), the flow-matching sampler
+      (unified_cfm.py), the decode, the prompt (cli.py build_final_text and
+      core.py), the defaults, and the Chinese multi-character split
+      (model/utils.py). ModelRunner spells the commit 300e426 and ModelManager
+      300e4260 - two prefixes of the one commit; grep for the shorter.
+
+  NOT PORTS, and correctly unmarked: Audio/ (the WAV writer and reader, written
+  against the published RIFF/WAVE format), Speech/ (the seed rule, the language
+  check, the noise generator - xoshiro256**, SplitMix64 and Box-Muller are
+  published algorithms written out here), the convolution kernels (written
+  against the ONNX specification) and Tokenizers/SentencePieceBpeTokenizer
+  (written against the tokenizer.json format and the tokenizers library's
+  documented merge rule).
 
   WHAT IS NOT A PORT, in the same library and easily mistaken for one: Midi/ is
   a Standard MIDI File writer and reader written against the published format,
@@ -4233,9 +5555,19 @@ MODIFICATIONS heading, and again in the XML <remarks> where they happen.
 THE BINDING (Native/)
   - Opaque upstream pointers are bound as IntPtr, and const char* RETURNS are
     bound as byte* because the memory belongs to the engine.
-  - The 36 functions llama.h marks DEPRECATED are not bound at all, and
-    llama_opt_params' optimizer callback is a void* because ggml-opt.h is not
-    bound either.
+  - At b10221 the 36 functions llama.h marked DEPRECATED were not bound at
+    all. AT b12891 THAT RULE HAS AN EXCEPTION: upstream removed those and
+    marks five others DEPRECATED - llama_batch_get_one, llama_batch_init,
+    llama_batch_free, llama_encode and llama_decode - which are the text
+    path's own batch and decode calls. They are still exported, the gate still
+    requires them, and the engine still calls them; moving to the extended
+    batch and llama_process (which the Qwen3-TTS path already uses) is a
+    change of its own. llama_opt_params' optimizer callback is a void*
+    because ggml-opt.h is not bound either.
+  - The libmtmd log is routed to the same handler, installed by the first
+    user of libmtmd rather than at load (NativeLog.InstallMultimodal), so that
+    a native from before libmtmd is refused by the loader's own message and
+    not by a missing entry point.
   - LlamaBatchBuffer.Add writes ALL FIVE fields of the batch row. This is not
     redundancy: llama_batch_init leaves them uninitialized, and a row that is
     only partly written is a source of results that look plausible.
@@ -4305,6 +5637,15 @@ THE ENGINE (Engine/)
   - PENALTY SAMPLERS SEE ONLY THE TOKENS THIS REQUEST GENERATED, not the
     prompt, and they run over the full vocabulary before truncation as
     llama.h's own comment advises. Both differ from llama.cpp's main program.
+    (The internal token-level path the speech drivers use can let the penalty
+    see the prompt, because Maya1's reference does; the text path cannot.)
+  - A RepeatLastN OF -1 IS THE CONTEXT'S LENGTH, turned into a number by
+    EngineSamplerChain.PenaltyWindow before it reaches the engine, because
+    llama_sampler_init_penalties clamps a negative window to nought and nought
+    DISABLES the penalty. Until 2026-11-30 -1 was passed straight through and
+    so switched the penalty off - a public behaviour change, recorded in the
+    AGENT-README; do not "simplify" it back. Nought and any other negative
+    still mean no penalty.
   - Statistics come from a Stopwatch, not from llama_perf_context.
   - Token text is rendered with special=true so the parsers see the template's
     own markers; the end-of-generation token is caught BEFORE rendering; and
@@ -4438,11 +5779,20 @@ test projects alike.
     system before exporting, reducing, converting or quantizing anything of
     size; that is the caller's decision and the AGENT-README says so.
 
+    The two MANAGED export routes of 2026-11-30, SnacDecoder and VoxCpm2, are
+    part of "the export" here: they write their graphs into such a folder
+    before the store takes them in, so a 3.3 GB VoxCPM2 bundle needs that much
+    room under TMPDIR.
+
     ModelRunner writes outside nothing at all until QuantizeAsync is called,
     and that one writes only in the OUTPUT's own directory: the engine fills a
     "<output>.quantizing-<8 hex>" file there and it is moved on to the output
     path when the call has succeeded, so the move is a rename within one
-    directory whatever the model's size. TMPDIR is not involved.
+    directory whatever the model's size. TMPDIR is not involved. The file
+    WRITERS - MidiFile.WriteAsync and, since 2026-11-30, WaveFile.WriteAsync
+    and SpeechResult.SaveAsync - write exactly the path the caller names and
+    nothing else; the WAV writer checks its arguments before it opens the file
+    and deletes what it wrote if the write fails part way.
 
   - NO NEW THIRD-PARTY NUGETS ANYWHERE, per the family rule: CodeBrix.* and
     Microsoft packages are fine; xUnit and SilverAssertions in the .Tests
@@ -4480,10 +5830,14 @@ test projects alike.
         parser or a template engine. ModelManager enables it too, because the
         source generator behind [LibraryImport] needs it, and for nothing else.
       * ONE TYPE PER FILE STILL APPLIES to every enum and every struct, which
-        is why Native/ is 68 files. The exception the folder does make is
-        NativeMethods, which is ONE partial class split by subject
-        (NativeMethods.Model.cs, .Context.cs, .Sampler.cs and so on) - that is
-        one type, spread over fourteen files, not fourteen types.
+        is why Native/ is 85 source files. The exception the folder does make
+        is NativeMethods, which is ONE partial class split by subject
+        (NativeMethods.Model.cs, .Context.cs, .Sampler.cs, .Mtmd.cs,
+        .BatchExt.cs and so on) - that is one type, spread over sixteen files,
+        not sixteen types.
+      * THE HEADERS INCLUDE libmtmd's tools/mtmd/mtmd.h and src/llama-ext.h
+        since b12891, and a struct from either is size- AND offset-checked
+        against the C compiler (NativeMtmdTests), on arm64 and x86_64 alike.
 
   - XML DOC COMMENTS ON EVERY PUBLIC AND PROTECTED MEMBER.
     GenerateDocumentationFile is on for both libraries; fix CS1591 at the source
@@ -4953,13 +6307,14 @@ that is recorded and where its later disappearance is recorded too.)
     files still carry CodeBrix.Ollama.Core.dll, and reflection over both
     libraries' 144 exported types - unchanged - finds 0 mentions of a
     CodeBrix.Ollama.Core type and 0 of the other library's.
-  * The osx-x64 native: built, full gate passed (architecture, 248/248 required
-    exports, exact export surface, install name, system-only dependencies,
-    minos 13.3, signature, smoke test, byte-identical model regeneration, and
-    conformance at max |diff| 4.98e-08), adopted, twin and dSYM stored. The
-    osx-arm64 native was built and gated the same way on the Apple Silicon
-    Mac mini, including the Metal conformance pass; its record is in
-    BUILD-PROVENANCE.txt.
+  * The osx-x64 native AT b10221: built, full gate passed (architecture,
+    248/248 required exports, exact export surface, install name, system-only
+    dependencies, minos 13.3, signature, smoke test, byte-identical model
+    regeneration, and conformance at max |diff| 4.98e-08), adopted, twin and
+    dSYM stored. The osx-arm64 native was built and gated the same way on the
+    Apple Silicon Mac mini, including the Metal conformance pass; its record is
+    in BUILD-PROVENANCE.txt. Both have since been replaced by b12891 builds -
+    see the next bullet but one.
   * ALL THREE OFFLINE SUITES ON WINDOWS, 2026-11-30, on the Windows 11 x64
     machine, which until then had run the ModelManager suite once and the
     others never. The solution built 0 warnings / 0 errors in Release, and
@@ -4976,7 +6331,31 @@ that is recorded and where its later disappearance is recorded too.)
     stack size: a thread gets about a megabyte on Windows and several times
     that on Linux and macOS, so the same recursion fits there and the test had
     never been run here. The cap is now on the size and write passes as well,
-    and the test builds its over-cap bytes without recursing at all.
+    and the test builds its over-cap bytes without recursing at all. (That
+    sitting ran the b10221 binding and native then committed, before the
+    re-vendor.)
+  * THE b12891 RE-VENDOR AND TEXT TO SPEECH, 2026-11-30 AND 2026-12-01, on the
+    Apple Silicon Mac mini (M2 Pro, 10 cores, macOS 27.2.1). Both macOS natives
+    rebuilt at b12891 with libmtmd and both patches, every gate passed (377 of
+    377 exports, smoke 115 of 115, conformance CPU 1.16e-4 and Metal 5.94e-4),
+    adopted, hash table regenerated - THE b12891 RE-VENDOR has the record.
+    Against the osx-arm64 file: NativeMtmdTests 28/28, RunningModelRowsTests
+    3/3, NativeLibraryHashesTests 8/8, NativeDefaultsTests 7/7,
+    NativeLibraryLoaderTests 22/22, NativeConformanceTests 3/3,
+    NativeGgufTests 5/5, NativeLogTests 5/5, RunningModelConformanceTests
+    21/21, TokenGenerationTests 12/12 and the Qwen3-TTS driver classes, one
+    class at a time. The quantizer oracle was rebuilt at b12891 and wrote all
+    five fixtures byte-identical. THE GPU PATH WAS EXERCISED THROUGH THE BINDING
+    FOR THE FIRST TIME: the Maya1 and Qwen3-TTS live tests leave GpuLayers to
+    the engine, which offloads to Metal. Gated and live, each class on its
+    own: Qwen3TtsSpeechLiveTests 5/5 on the converted VoiceDesign and Base
+    pairs, Maya1SpeechLiveTests, VoxCpm2SpeechLiveTests,
+    SnacDecoderReferenceTests and SnacDecoderLiveTests, and
+    OnnxConvolutionPerformanceTests - every number under TEXT TO SPEECH
+    (maintainer) and THE CONVOLUTION OPERATORS. The Qwen3-TTS Base conversion
+    was compared tensor by tensor with ggml-org's published GGUF. And
+    samples/SpeechModelTester ran all three models end to end from the
+    publishers' pinned commits into WAV files.
 
 WHAT HAS NOT BEEN VALIDATED
 ---------------------------
@@ -4987,7 +6366,10 @@ WHAT HAS NOT BEEN VALIDATED
     made by the win-arm64 or osx-arm64 native is byte-identical to one made by
     this one is UNKNOWN and, given that the reference quantizers are
     floating-point C, is not something to assume: the files are expected to be
-    equivalent, not necessarily equal.
+    equivalent, not necessarily equal. (One data point since: on 2026-11-30
+    ModelQuantizerTests passed through the b12891 osx-arm64 native against the
+    checked-in fixtures - the conformance model, five types, byte for byte. A
+    real model has not been compared there.)
   * QUANTIZING ANY TYPE BUT THE FIVE COMPARED. Q8_0, Q4_0, Q4_K_M, Q5_K_M and
     Q6_K are checked against the engine's own tool; the other thirty members of
     GgufQuantizationType are passed through the same one native call with the
@@ -5110,30 +6492,51 @@ WHAT HAS NOT BEEN VALIDATED
     BUDGETS were measured on a 62 GiB laptop and reasoned down; no run has been
     made on a machine where the load peak actually matters.
 
+  * ANY LINUX OR WINDOWS NATIVE AT b12891 - none has been built yet. That is
+    item 1 of BEFORE THE NEXT RELEASE, and until it is done nothing on the GGUF
+    road, Maya1 and Qwen3-TTS included, runs on those five RIDs. The b12891
+    build scripts for Linux and Windows have never been run.
+
+  * THE b12891 osx-x64 NATIVE FROM .NET, and on Intel hardware at all. It was
+    cross-built on the Apple Silicon machine and its executing gate checks ran
+    under Rosetta 2; no x64 .NET runtime was there to load it.
+
   * THE WIN-ARM64 NATIVE SLICE HAS NEVER BEEN EXECUTED: cross-built and
     statically checked on x64, adopted by decision, as described under THE
     NATIVE LIBRARIES. Its first run on real ARM64 hardware is its smoke test.
     The three Linux slices were built and gated on 2026-09-15 (arm64 and
     riscv64 under qemu-user emulation) but have not yet run on real arm64 or
-    riscv64 hardware. win-x64 is fully gated and adopted.
+    riscv64 hardware. win-x64 is fully gated and adopted. (All of this is at
+    b10221; each of the five is to be rebuilt.)
 
-  * FIVE OF THE SEVEN NATIVES HAVE NEVER BEEN LOADED FROM .NET. ModelRunner's
-    suite has run on two runtime identifiers - osx-x64 on the Intel Mac mini
-    and linux-x64 on a Debian-family workstation, both CPU only, no Metal.
-    osx-arm64, linux-arm64, linux-riscv64, win-x64 and win-arm64 have been
+  * THREE OF THE SEVEN NATIVES HAVE NEVER BEEN LOADED FROM .NET. ModelRunner's
+    suite has run on four runtime identifiers - osx-x64 on the Intel Mac mini
+    and linux-x64 on a Debian-family workstation, both CPU only, no Metal, and
+    win-x64 on 2026-11-30, all three at b10221; and osx-arm64 at b12891 on
+    2026-12-01, with Metal. linux-arm64, linux-riscv64 and win-arm64 have been
     verified only by llama-native-tools' own gate - by C programs - and
-    win-arm64 not even by that. The first thing to run
-    elsewhere is the OFFLINE ModelRunner suite: it loads the conformance model
+    win-arm64 not even by that. The first thing to run on each rebuilt native
+    is the OFFLINE ModelRunner suite: it loads the conformance model
     through the real native library, so it proves both that the
     runtimes/<rid>/native/ probing finds what the packing block puts there and
     that the struct layouts in Native/ are right for that platform's compiler.
-    Expect the size checks in NativeDefaultsTests to be the first thing that
-    fails if anything is wrong.
+    Expect the size and offset checks in NativeDefaultsTests and
+    NativeMtmdTests to be the first thing that fails if anything is wrong.
 
-  * NO GPU PATH HAS EVER BEEN EXERCISED THROUGH THE BINDING. Every managed run
-    so far set GpuLayers = 0. The osx-arm64 native carries Metal and its
-    conformance was checked by the native gate on the Apple Silicon mini, but
-    no managed test has offloaded a single layer.
+  * THE GPU PATH THROUGH THE BINDING ON ANYTHING BUT METAL ON AN M2 PRO. The
+    text-path suites all set GpuLayers = 0; the first managed runs to offload
+    were the Maya1 and Qwen3-TTS live tests of 2026-11-30 / 12-01 on the
+    osx-arm64 native, which leave GpuLayers to the engine. No CUDA, Vulkan or
+    other backend is built, and no text-generation test has offloaded.
+
+  * TEXT TO SPEECH ANYWHERE BUT THE APPLE SILICON MAC MINI, and in particular
+    the convolutions' vector path at x86-64's 256-bit width, which has never
+    run - every run so far was Arm's 128 bits and the scalar path;
+    the Qwen3-TTS CustomVoice variant (refused by the driver, and never
+    converted); VoxCPM2 at fp32 (about 9.2 GB of graphs; too large for a 16 GB
+    machine, never run); and the VoxCPM2 tokenizer against Hugging Face
+    tokenizers itself - its vectors are PROVISIONAL (THE GAPS under TEXT TO
+    SPEECH (maintainer)).
 
 THREE DESIGN CHOICES, SO THEY ARE NOT MISTAKEN FOR OVERSIGHTS
 -------------------------------------------------------------

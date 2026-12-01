@@ -1,0 +1,17 @@
+// Qwen3-TTS 1.7B VoiceDesign (Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign, with its 12 Hz speech tokenizer).
+// Run from anywhere:  SpeechModelTester samples/SpeechModelTester/examples/qwen3-tts-voicedesign.json
+// "allowDownload" is false so that running this never starts a 4.5 GB download by surprise;
+// set it to true for the first run on a machine (the one-time setup then converts it to GGUF, about 4.1 GB more).
+// "language" is "auto" or one of en, de, es, zh, ja, fr, ko, ru, it, pt; an English name such as "English"
+// is read as its code.
+{
+  "model": "qwen3-tts-voicedesign",
+  "text": "Welcome to the test. This is a voice that was designed from a description.",
+  "voice": "A bright, young male narrator with a clear, friendly tone and a steady, unhurried pace.",
+  "language": "en",
+  "allowDownload": false,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/qwen3-tts-voicedesign-test.wav",
+  "wavFormat": "float32",
+  "seed": 1234
+}

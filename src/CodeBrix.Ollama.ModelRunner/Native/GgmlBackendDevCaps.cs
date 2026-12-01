@@ -19,4 +19,13 @@ internal struct GgmlBackendDevCaps
 
     /// <summary>Non-zero when the device supports event synchronization.</summary>
     public byte Events;
+
+    /// <summary>Non-zero when the device can load weights through a memory map.</summary>
+    public byte MmapSupport;
+
+    /// <summary>
+    /// Non-zero when an asynchronous write from host memory can be ordered with the graph computation, and is
+    /// therefore faster than a blocking one.
+    /// </summary>
+    public byte FastAsyncHostInput;
 }

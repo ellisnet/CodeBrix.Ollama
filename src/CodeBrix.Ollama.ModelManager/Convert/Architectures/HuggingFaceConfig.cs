@@ -246,6 +246,19 @@ internal sealed class HuggingFaceConfig
         return null;
     }
 
+    /// <summary>
+    /// Gets the object nested under a key - the rotary parameters, for example - as a configuration of its own,
+    /// so that the same lookups read it. Nothing is defaulted inside it.
+    /// </summary>
+    /// <param name="key">The key of the nested object.</param>
+    /// <returns>The nested object, or <see langword="null"/> when the key is absent or does not hold one.</returns>
+    internal HuggingFaceConfig GetSection(string key)
+    {
+        return _values.TryGetValue(key, out object entry) && entry is Dictionary<string, object> nested
+            ? new HuggingFaceConfig(nested)
+            : null;
+    }
+
     private void ApplyTransformersDefaults()
     {
         if (!string.Equals(ModelType, "llama", StringComparison.Ordinal))

@@ -218,6 +218,37 @@ internal static class GgufConversion
     }
 
     /// <summary>
+    /// Which of this version's conversions reads a checkpoint: Qwen3-TTS when the configuration declares it, or the
+    /// caller asks for it of a configuration that declares it; the llama family otherwise, under the same rule
+    /// <see cref="RequireSupportedArchitecture"/> applies.
+    /// </summary>
+    /// <param name="config">The checkpoint's configuration.</param>
+    /// <param name="requested">The architecture the caller asked for.</param>
+    /// <returns><see cref="CheckpointArchitecture.Qwen3Tts"/> or <see cref="CheckpointArchitecture.Llama"/>.</returns>
+    /// <exception cref="NotSupportedException">This version does not read that architecture.</exception>
+    internal static CheckpointArchitecture ResolveArchitecture(HuggingFaceConfig config,
+        CheckpointArchitecture requested)
+    {
+        IReadOnlyList<string> architectures = config.Architectures;
+        string named = architectures.Count > 0 ? architectures[0] : null;
+        bool isQwen3Tts = string.Equals(named, Qwen3TtsConfig.ModelArchitecture, StringComparison.Ordinal);
+        if (requested == CheckpointArchitecture.Qwen3Tts || (requested == CheckpointArchitecture.Auto && isQwen3Tts))
+        {
+            if (!isQwen3Tts)
+            {
+                throw new NotSupportedException("Qwen3-TTS was asked for, but the checkpoint's config.json says " +
+                    (named != null ? "architectures[0] is \"" + named + "\"" : "nothing in architectures") +
+                    " rather than " + Qwen3TtsConfig.ModelArchitecture + ".");
+            }
+
+            return CheckpointArchitecture.Qwen3Tts;
+        }
+
+        RequireSupportedArchitecture(config, requested);
+        return CheckpointArchitecture.Llama;
+    }
+
+    /// <summary>
     /// The model architecture a checkpoint is read as, or a refusal naming what its configuration said.
     /// </summary>
     /// <param name="config">The checkpoint's configuration.</param>
@@ -227,6 +258,12 @@ internal static class GgufConversion
     internal static string RequireSupportedArchitecture(HuggingFaceConfig config,
         CheckpointArchitecture requested)
     {
+        if (requested == CheckpointArchitecture.Qwen3Tts)
+        {
+            throw new NotSupportedException("A Qwen3-TTS checkpoint is converted into two files, a backbone and a " +
+                "projector; this single-file conversion reads the llama family.");
+        }
+
         IReadOnlyList<string> architectures = config.Architectures;
         string named = architectures.Count > 0 ? architectures[0] : null;
         if (requested == CheckpointArchitecture.Llama)
@@ -246,7 +283,7 @@ internal static class GgufConversion
             ? "architectures[0] is \"" + named + "\""
             : "model_type is \"" + (config.ModelType ?? "absent") + "\" and there is no architectures entry";
         throw new NotSupportedException("The checkpoint's config.json says " + described +
-            ". This version converts the llama family only.");
+            ". This version converts the llama family and Qwen3-TTS (" + Qwen3TtsConfig.ModelArchitecture + ").");
     }
 
     private static List<GgufWriterTensor> Plan(ICheckpointReader reader, IReadOnlyList<CheckpointTensor> tensors,
@@ -254,6 +291,22 @@ internal static class GgufConversion
     {
         var planned = new List<GgufWriterTensor>();
         totalParameters = 0;
+
+        // The tensors the conversion makes rather than reads come first, as they do in the engine's converter,
+        // and they count towards the parameter total that names the model's size there too.
+        IReadOnlyList<GgufWriterTensor> generated = architecture.GetGeneratedTensors();
+        for (int i = 0; i < generated.Count; i++)
+        {
+            planned.Add(generated[i]);
+            long elements = 1;
+            for (int dimension = 0; dimension < generated[i].Shape.Count; dimension++)
+            {
+                elements *= generated[i].Shape[dimension];
+            }
+
+            totalParameters += elements;
+        }
+
         for (int i = 0; i < tensors.Count; i++)
         {
             CheckpointTensor tensor = tensors[i];

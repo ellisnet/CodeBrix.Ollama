@@ -28,4 +28,10 @@ internal struct LlamaPerfContextData
 
     /// <summary>How many times a compute graph was reused.</summary>
     public int NReused;
+
+    /// <summary>How many graph reallocations happened during inference with the graph size unchanged.</summary>
+    public int NReallocsSame;
+
+    /// <summary>How many graph reallocations happened during inference with the graph size changed.</summary>
+    public int NReallocsDiff;
 }

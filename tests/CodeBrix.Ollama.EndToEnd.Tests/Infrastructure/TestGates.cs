@@ -71,6 +71,22 @@ public static class TestGates
     public const string MidiOutputDirectory = "CODEBRIX_OLLAMA_MIDI_OUTPUT_DIR";
 
     /// <summary>
+    /// Not a gate and not a "1": the model store that already holds the speech models - the Maya1 GGUF the
+    /// store converted, <c>hf.co/maya-research/maya1:gguf</c>, the SNAC checkpoint
+    /// <c>hf.co/hubertsiuzdak/snac_24khz</c> and its exported decoder <c>hf.co/hubertsiuzdak/snac_24khz:onnx</c>,
+    /// and the converted Qwen3-TTS pairs (<see cref="SpeechStore.Qwen3TtsVoiceDesign"/>, and optionally
+    /// <see cref="SpeechStore.Qwen3TtsBase"/>). It names a folder because those are gigabytes this project neither downloads nor converts itself.
+    /// </summary>
+    public const string SpeechStoreDirectory = "CODEBRIX_OLLAMA_SPEECH_STORE";
+
+    /// <summary>
+    /// Not a gate: a folder to leave the synthesized speech in, so that a maintainer can LISTEN to it. Unset, it
+    /// goes under the speech store's own <c>tmp/maya1-live</c> folder (Maya1) or <c>tmp/qwen3tts-live</c> folder
+    /// (Qwen3-TTS).
+    /// </summary>
+    public const string SpeechOutputDirectory = "CODEBRIX_OLLAMA_SPEECH_OUTPUT_DIR";
+
+    /// <summary>
     /// The virtual environment the tests were told to use.
     /// </summary>
     /// <returns>The folder it names.</returns>

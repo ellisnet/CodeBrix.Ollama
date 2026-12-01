@@ -28,6 +28,9 @@ internal static class GgufConvert
     /// <summary>The name the GGUF file is written under inside the working folder.</summary>
     internal const string OutputFileName = "model.gguf";
 
+    /// <summary>The name a projector GGUF file is written under inside the working folder.</summary>
+    internal const string ProjectorFileName = "mmproj.gguf";
+
     /// <summary>The status reported before the converted file is created as a model.</summary>
     internal const string CreatingStatus = "creating model";
 
@@ -93,14 +96,15 @@ internal static class GgufConvert
     /// <param name="configJson">The text of the source's <c>config.json</c>.</param>
     /// <param name="requested">The architecture the caller asked for.</param>
     /// <param name="sourceName">The source model, spelled as it is stored, for the message.</param>
+    /// <returns>The conversion that reads it: the llama family's, or Qwen3-TTS's.</returns>
     /// <exception cref="NotSupportedException">The configuration names an architecture this version cannot read.</exception>
     /// <exception cref="CheckpointFormatException">The configuration cannot be read.</exception>
-    internal static void RequireSupportedArchitecture(string configJson, CheckpointArchitecture requested,
-        string sourceName)
+    internal static CheckpointArchitecture RequireSupportedArchitecture(string configJson,
+        CheckpointArchitecture requested, string sourceName)
     {
         HuggingFaceConfig config = HuggingFaceConfig.Parse(
             Encoding.UTF8.GetBytes(configJson ?? string.Empty), sourceName + "/" + ConfigFileName);
-        GgufConversion.RequireSupportedArchitecture(config, requested);
+        return GgufConversion.ResolveArchitecture(config, requested);
     }
 
     /// <summary>
@@ -128,6 +132,36 @@ internal static class GgufConvert
         {
             commands.Add(new ModelfileCommand("stop", stop));
         }
+
+        if (!string.IsNullOrWhiteSpace(licenseText))
+        {
+            commands.Add(new ModelfileCommand("license", licenseText));
+        }
+
+        return new Modelfile(commands);
+    }
+
+    /// <summary>
+    /// Builds the Modelfile that turns a backbone and its projector into ONE model: the backbone as the model
+    /// layer, the projector - whose <c>general.type</c> is <c>mmproj</c> - as a projector layer, and the licence
+    /// text the source ships when it ships one.
+    /// </summary>
+    /// <param name="ggufPath">The absolute path of the backbone file.</param>
+    /// <param name="projectorPath">The absolute path of the projector file.</param>
+    /// <param name="licenseText">The source's licence text, or <see langword="null"/>.</param>
+    /// <returns>The Modelfile.</returns>
+    /// <remarks>
+    /// No stop parameter is written. The text tokenizer's end-of-sequence token is not where such a model stops:
+    /// a Qwen3-TTS backbone stops on the codec's end-of-speech token, which the GGUF file itself names as its
+    /// end of sequence.
+    /// </remarks>
+    internal static Modelfile BuildProjectorModelfile(string ggufPath, string projectorPath, string licenseText)
+    {
+        var commands = new List<ModelfileCommand>
+        {
+            new ModelfileCommand("model", ggufPath),
+            new ModelfileCommand("model", projectorPath)
+        };
 
         if (!string.IsNullOrWhiteSpace(licenseText))
         {

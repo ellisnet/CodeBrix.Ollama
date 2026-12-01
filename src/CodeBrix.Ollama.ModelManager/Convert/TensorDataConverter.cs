@@ -212,7 +212,13 @@ internal static class TensorDataConverter
         }
     }
 
-    private static async Task WriteAsync(Stream destination, GgufTensorType targetType,
+    /// <summary>Narrows a block of 32-bit floats to a ggml type and writes them.</summary>
+    /// <param name="destination">The GGUF file being written.</param>
+    /// <param name="targetType">The ggml type to write: F32, F16 or BF16.</param>
+    /// <param name="values">The values.</param>
+    /// <param name="cancellationToken">A token that cancels the write.</param>
+    /// <returns>A task that completes when the values have been written.</returns>
+    internal static async Task WriteAsync(Stream destination, GgufTensorType targetType,
         ReadOnlyMemory<float> values, CancellationToken cancellationToken)
     {
         int width = targetType == GgufTensorType.F32 ? 4 : 2;

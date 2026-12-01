@@ -78,6 +78,17 @@ internal static class OnnxExport
         => route == ExportRoute.MuseCocoMusic || route == ExportRoute.MuseCocoText;
 
     /// <summary>
+    /// Whether a route is one this library carries out in its own managed code, converting a checkpoint
+    /// without starting an interpreter - which, today, is <see cref="ExportRoute.SnacDecoder"/> and
+    /// <see cref="ExportRoute.VoxCpm2"/>. The pass-through needs no Python either, but converts nothing.
+    /// </summary>
+    /// <param name="route">The route to test.</param>
+    /// <returns><see langword="true"/> for <see cref="ExportRoute.SnacDecoder"/> and <see cref="ExportRoute.VoxCpm2"/>;
+    /// otherwise <see langword="false"/>.</returns>
+    internal static bool IsManaged(ExportRoute route)
+        => route == ExportRoute.SnacDecoder || route == ExportRoute.VoxCpm2;
+
+    /// <summary>
     /// The architectures the ONNX Runtime GenAI model builder writes, spelled as a checkpoint's
     /// <c>config.json</c> spells them. The automatic route reads that file and takes the builder when it
     /// names one of these and Optimum when it does not.
@@ -135,7 +146,7 @@ internal static class OnnxExport
             : Array.Empty<string>();
 
     /// <summary>
-    /// The modules a route needs, or an empty array for the route that needs no Python.
+    /// The modules a route needs, or an empty array for a route that needs no Python.
     /// </summary>
     /// <param name="route">The route that is about to run.</param>
     /// <returns>The module names.</returns>
@@ -162,6 +173,10 @@ internal static class OnnxExport
         if (IsMuseCoco(route))
         {
             return "codebrix-musecoco";
+        }
+        if (IsManaged(route))
+        {
+            return SnacDecoderExport.Tool;
         }
         if (route == ExportRoute.GenAiBuilder)
         {

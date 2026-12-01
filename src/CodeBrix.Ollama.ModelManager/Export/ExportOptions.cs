@@ -30,7 +30,11 @@ public sealed class ExportOptions
     /// It is passed to the tool verbatim and the TOOL decides what it accepts; a value it does not know
     /// fails the export with what the tool said. The Optimum route IGNORES it and exports at the
     /// checkpoint's own precision - what was asked for is still recorded in the bundle's provenance, so
-    /// that a bundle never claims a precision that was not applied to it.
+    /// that a bundle never claims a precision that was not applied to it. The two MuseCoco routes and
+    /// <see cref="ExportRoute.SnacDecoder"/> write single precision only, and refuse any other value with an
+    /// <see cref="System.ArgumentException"/> before they read anything. <see cref="ExportRoute.VoxCpm2"/> takes
+    /// <c>int8</c> - the transformer stacks' linear layers as 8-bit block-quantized weights, everything else
+    /// single precision - or <c>fp32</c>, and refuses anything else the same way.
     /// </remarks>
     public string Precision
     {
@@ -65,8 +69,9 @@ public sealed class ExportOptions
     /// </para>
     /// <para>
     /// It reaches the GenAI builder as its <c>hf_remote</c> extra option and Optimum as its
-    /// <c>trust_remote_code</c> argument, and the <see cref="ExportRoute.PublisherOnnx"/> route ignores
-    /// it, because that route runs no Python at all.
+    /// <c>trust_remote_code</c> argument, and the <see cref="ExportRoute.PublisherOnnx"/>,
+    /// <see cref="ExportRoute.SnacDecoder"/> and <see cref="ExportRoute.VoxCpm2"/> routes ignore it, because they
+    /// run no Python at all.
     /// </para>
     /// </remarks>
     public bool AllowRemoteCode { get; set; }

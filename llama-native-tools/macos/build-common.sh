@@ -13,9 +13,11 @@
 #
 # STATUS: build-osx-x64.sh was run for real on the Intel Mac mini on 2026-09-15 (native route),
 #         and build-osx-arm64.sh on the Apple Silicon Mac mini the same day; both passed. The
-#         x64 slice was then rebuilt and re-adopted at the 13.3 floor the same day. The CROSS
-#         route of build-osx-x64.sh has NOT been run yet - see README.txt, "WHAT HAS AND HAS NOT
-#         BEEN VERIFIED".
+#         x64 slice was then rebuilt and re-adopted at the 13.3 floor the same day. On 2026-11-30
+#         both were run again on the Apple Silicon Mac mini at llama.cpp b12891 with libmtmd -
+#         osx-x64 by the CROSS route, its first run, verified under Rosetta 2 - and both passed
+#         the whole gate on the first run. See README.txt, "WHAT HAS AND HAS NOT BEEN VERIFIED".
+#         On 2026-12-01 both ran again with the two ../patches (Qwen3-TTS) and passed first time.
 # ==============================================================================================
 
 set -euo pipefail
@@ -55,13 +57,16 @@ ALLOWED_DYLIBS_METAL="$ALLOWED_DYLIBS_CPU /usr/lib/libobjc.A.dylib /System/Libra
 
 # Entry points the gate requires BEYOND every LLAMA_API function in include/llama.h (which is
 # extracted from the header at gate time, so it cannot drift): the ggml device enumeration and
-# gguf metadata functions the managed binding uses, and the two CodeBrix-authored functions.
-EXTRA_REQUIRED_SYMBOLS="ggml_backend_dev_count ggml_backend_dev_get ggml_backend_dev_name ggml_backend_dev_description ggml_backend_dev_type ggml_backend_dev_memory ggml_log_set gguf_init_from_file gguf_free gguf_get_n_kv gguf_get_key gguf_get_val_str gguf_get_n_tensors codebrix_llama_build_info codebrix_llama_rid"
+# gguf metadata functions the managed binding uses, the two token-embedding getters of
+# src/llama-ext.h that ../patches/001-export-tok-embd-rows.patch exports (the Qwen3-TTS driver
+# reads its rows with them; from 2026-12-01), and the two CodeBrix-authored functions.
+EXTRA_REQUIRED_SYMBOLS="ggml_backend_dev_count ggml_backend_dev_get ggml_backend_dev_name ggml_backend_dev_description ggml_backend_dev_type ggml_backend_dev_memory ggml_log_set gguf_init_from_file gguf_free gguf_get_n_kv gguf_get_key gguf_get_val_str gguf_get_n_tensors llama_model_get_tok_embd llama_model_get_tok_embd_rows codebrix_llama_build_info codebrix_llama_rid"
 
 # Every exported symbol must start with one of these (after Mach-O's leading underscore).
 # The export list in ../wrapper/exports-macos.txt enforces it at link time; the gate re-checks
-# the finished file so a change to the list cannot silently widen the surface.
-ALLOWED_EXPORT_PREFIXES="_llama_ _ggml_ _gguf_ _codebrix_llama_"
+# the finished file so a change to the list cannot silently widen the surface. _mtmd_ is libmtmd's
+# C API (from 2026-11-30, llama.cpp b12891).
+ALLOWED_EXPORT_PREFIXES="_llama_ _ggml_ _gguf_ _mtmd_ _codebrix_llama_"
 
 GATE_FAILED=0
 gate_pass() { echo "  [ok] $1"; }
@@ -186,6 +191,24 @@ required_symbols_from_header() {
 }
 
 # ----------------------------------------------------------------------------------------------
+# The same for libmtmd's two public headers (tools/mtmd/mtmd.h and mtmd-helper.h): every MTMD_API
+# function. Only the extern "C" part is read - the text before the first `} // extern "C"` line -
+# because each header ends with C++ declarations, one of them MTMD_API (mtmd_get_memory_usage),
+# whose name is mangled and therefore rightly not exported. If upstream ever moves that closing
+# line, the C++ name lands on the required list and the gate FAILS on it - loudly, not silently.
+# ----------------------------------------------------------------------------------------------
+required_mtmd_symbols_from_header() {
+    local header="$1"
+    awk '/^}[[:space:]]*\/\/[[:space:]]*extern "C"/ { exit } { print }' "$header" \
+        | grep -v -E '^\s*//' \
+        | tr '\n' ' ' \
+        | grep -oE 'MTMD_API[^;(]*\b(mtmd_[a-z0-9_]+) *\(' \
+        | grep -oE 'mtmd_[a-z0-9_]+ *\($' \
+        | tr -d ' (' \
+        | sort -u
+}
+
+# ----------------------------------------------------------------------------------------------
 # THE GATE.
 #   $1 the staged dylib (stripped, install-named, signed - the file the package ships)
 #   $2 expected arch (arm64 | x86_64)
@@ -197,6 +220,7 @@ required_symbols_from_header() {
 verify_dylib() {
     local dylib="$1" want_arch="$2" build="$3" can_run="$4" has_metal="$5"
     local scratch_header="$build/llama-source-header.h"
+    local mtmd_headers="$build/mtmd-source-header.h $build/mtmd-helper-source-header.h"
 
     # 1. Architecture ---------------------------------------------------------------------------
     local file_out
@@ -206,10 +230,13 @@ verify_dylib() {
         *)              gate_fail "architecture mismatch: expected $want_arch, file says: $file_out" ;;
     esac
 
-    # 2. Required exports: every LLAMA_API function in the header + the extras --------------------
-    local exports missing="" required count
+    # 2. Required exports: every LLAMA_API function in the header, every MTMD_API function in the
+    #    two mtmd headers, + the extras ------------------------------------------------------------
+    local exports missing="" required count h
     exports="$(nm -gU "$dylib" | awk '{print $NF}')"
-    required="$(required_symbols_from_header "$scratch_header"; printf '%s\n' $EXTRA_REQUIRED_SYMBOLS)"
+    required="$(required_symbols_from_header "$scratch_header"
+                for h in $mtmd_headers; do required_mtmd_symbols_from_header "$h"; done
+                printf '%s\n' $EXTRA_REQUIRED_SYMBOLS)"
     count=0
     for sym in $required; do
         count=$((count + 1))
@@ -218,16 +245,16 @@ verify_dylib() {
     if [ -n "$missing" ]; then
         gate_fail "missing exports:$missing"
     else
-        gate_pass "all $count required symbols exported ($(printf '%s\n' "$required" | grep -c '^llama_') from include/llama.h + extras)"
+        gate_pass "all $count required symbols exported ($(printf '%s\n' "$required" | grep -c '^llama_') from include/llama.h + $(printf '%s\n' "$required" | grep -c '^mtmd_') from tools/mtmd/mtmd.h and mtmd-helper.h + extras)"
     fi
 
-    # 3. No foreign exports - the surface is exactly the four prefixes ----------------------------
+    # 3. No foreign exports - the surface is exactly the five prefixes ----------------------------
     local foreign
     foreign="$(printf '%s\n' "$exports" | grep -v -E "^($(printf '%s' "$ALLOWED_EXPORT_PREFIXES" | sed 's/ /|/g'))" || true)"
     if [ -n "$foreign" ]; then
-        gate_fail "exports outside the llama_/ggml_/gguf_/codebrix_llama_ surface: $(printf '%s\n' "$foreign" | head -5 | tr '\n' ' ')..."
+        gate_fail "exports outside the llama_/ggml_/gguf_/mtmd_/codebrix_llama_ surface: $(printf '%s\n' "$foreign" | head -5 | tr '\n' ' ')..."
     else
-        gate_pass "export surface is exactly llama_* / ggml_* / gguf_* / codebrix_llama_* ($(printf '%s\n' "$exports" | grep -c .) symbols)"
+        gate_pass "export surface is exactly llama_* / ggml_* / gguf_* / mtmd_* / codebrix_llama_* ($(printf '%s\n' "$exports" | grep -c .) symbols)"
     fi
 
     # 4. Install name -----------------------------------------------------------------------------
@@ -354,8 +381,10 @@ collect_dylib() {
     for t in smoke-test generate-test-model conformance-check; do
         [ -x "$build/$t" ] || { echo "ERROR: the gate tool $t was not built." >&2; exit 1; }
     done
-    # Keep the header the library was built from beside the build, for the export check.
+    # Keep the headers the library was built from beside the build, for the export check.
     cp "$SCRATCH/include/llama.h" "$build/llama-source-header.h"
+    cp "$SCRATCH/tools/mtmd/mtmd.h" "$build/mtmd-source-header.h"
+    cp "$SCRATCH/tools/mtmd/mtmd-helper.h" "$build/mtmd-helper-source-header.h"
 
     rm -rf "$out"
     mkdir -p "$out/unstripped"

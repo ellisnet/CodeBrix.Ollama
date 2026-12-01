@@ -17,7 +17,9 @@ namespace CodeBrix.Ollama.ModelManager;
 /// interpreter is not that: it implements only the opcodes a tensor state dictionary is built from, it never
 /// imports anything, it never evaluates anything, and the only constructors it recognises are the four in
 /// <see cref="PickleGlobal"/>. Every other opcode, every other global and every persistent id of an unexpected
-/// shape raises <see cref="PickleRefusedException"/> with the construct named.
+/// shape raises <see cref="PickleRefusedException"/> with the construct named. BUILD is accepted in one shape only
+/// - the <c>_metadata</c> attribute <c>torch.save</c> writes on a module's state dictionary - and what it carries
+/// is dropped, never applied.
 /// </para>
 /// <para>
 /// The result is a value tree of <see langword="null"/>, <see cref="bool"/>, <see cref="long"/>,
@@ -36,6 +38,9 @@ internal sealed class RestrictedUnpickler
 
     /// <summary>The most opcodes the interpreter will run before it gives up.</summary>
     internal const int MaxOpcodes = 64 << 20;
+
+    /// <summary>The one attribute a state dictionary may carry, which <c>torch.save</c> writes with BUILD.</summary>
+    internal const string StateDictionaryMetadataKey = "_metadata";
 
     private const byte OpMark = (byte)'(';
     private const byte OpStop = (byte)'.';
@@ -211,6 +216,9 @@ internal sealed class RestrictedUnpickler
                 case OpReduce:
                     Reduce();
                     break;
+                case OpBuild:
+                    Build();
+                    break;
                 default:
                     throw Refuse(opcode);
             }
@@ -380,6 +388,45 @@ internal sealed class RestrictedUnpickler
                 throw new PickleRefusedException(callable.QualifiedName,
                     "A torch storage class may appear only inside a persistent id, never as a call.");
         }
+    }
+
+    /// <summary>
+    /// Applies BUILD, which this interpreter accepts in exactly one shape: the instance attributes <c>torch.save</c>
+    /// writes on a module's state dictionary, which are a dictionary holding nothing but <c>_metadata</c>.
+    /// </summary>
+    /// <remarks>
+    /// <c>Module.state_dict()</c> returns an ordered dictionary carrying a <c>_metadata</c> attribute - the version
+    /// of each submodule, which <c>load_state_dict</c> hands to that submodule's own loading hook - and pickling it
+    /// writes the attribute as BUILD after the last item. BUILD sets ATTRIBUTES, not items, so the state is checked
+    /// and dropped rather than merged into the tensors: nothing in this library reads a module version. Any other
+    /// target, and any other attribute, is refused.
+    /// </remarks>
+    private void Build()
+    {
+        if (_stack.Count < 2)
+        {
+            throw new PickleRefusedException("BUILD",
+                "The checkpoint's pickle sets the state of something that is not on the stack.");
+        }
+
+        object state = _stack[_stack.Count - 1];
+        if (!(_stack[_stack.Count - 2] is OrderedDictionary<string, object>))
+        {
+            throw new PickleRefusedException("BUILD",
+                "The checkpoint's pickle sets the state of something that is not a dictionary. BUILD is accepted " +
+                "only for the " + StateDictionaryMetadataKey + " attribute torch.save writes on a state dictionary.");
+        }
+
+        var attributes = state as OrderedDictionary<string, object>;
+        if (attributes == null || attributes.Count > 1
+            || (attributes.Count == 1 && !attributes.ContainsKey(StateDictionaryMetadataKey)))
+        {
+            throw new PickleRefusedException("BUILD",
+                "The checkpoint's pickle sets attributes on a dictionary other than the " +
+                StateDictionaryMetadataKey + " a state dictionary carries; nothing else is accepted.");
+        }
+
+        _stack.RemoveAt(_stack.Count - 1);
     }
 
     private static PickleTensor RebuildTensor(object[] arguments)

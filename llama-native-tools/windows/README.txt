@@ -2,7 +2,25 @@
 llama-native-tools/windows - building codebrix_llama.dll for win-x64 and win-arm64
 ================================================================================
 
->>> STATUS 2026-09-15: win-x64 BUILT, FULL GATE PASSED, ADOPTED - on the
+>>> STATUS 2026-11-30: BOTH WINDOWS SLICES NEED REBUILDING BEFORE ANY RELEASE.
+    The vendored snapshot moved to llama.cpp b12891 (with libmtmd) and the
+    managed binding moved with it; the two DLLs in the package are still the
+    b10221 builds of 2026-09-15 and the binding now refuses to load them (it
+    checks the commit in codebrix_llama_build_info()). Run
+    .\build-win-x64.ps1 and .\build-win-arm64.ps1 again, adopt, regenerate
+    src\CodeBrix.Ollama.ModelRunner\Native\SHA256SUMS (from Git Bash or WSL),
+    and record each in ..\BUILD-PROVENANCE.txt. The scripts and the .def
+    generator were updated for libmtmd on 2026-11-30 (the mtmd_ prefix in
+    ..\wrapper\exports-windows.cmake and in the gate, the MTMD_API
+    required-exports check, the two mtmd headers copied beside the build) but
+    have NOT been run at b12891: the first run is also the first test of those
+    lines and of libmtmd (miniaudio, stb_image, the vendor-hash archive) under
+    MSVC and clang-cl with the static CRT. Watch the dependents list: if
+    libmtmd's miniaudio or stb_image pulls in another in-box DLL, the gate
+    will say so. A cross-built win-arm64 would again be adoptable only by
+    Jeremy's decision. <<<
+
+>>> STATUS 2026-09-15 (history): win-x64 BUILT, FULL GATE PASSED, ADOPTED - on the
     Windows 11 x64 machine (i7-12850HX, Visual Studio Professional 2026 18.10,
     MSVC 14.51), third run of the day, 44 s. win-arm64 CROSS-BUILT on the same
     machine (-Route CrossFromX64, clang-cl 22.1.3): the three static checks
@@ -143,7 +161,8 @@ the STATIC CRT (MultiThreaded), so no Visual C++ Redistributable is needed on a
 user's machine. The exported surface comes from a module-definition (.def)
 file that the wrapper GENERATES after the static archives are built: it reads
 their symbol tables with dumpbin and lists every C-linkage llama_* / ggml_* /
-gguf_* symbol they define (..\wrapper\exports-windows.cmake) - the same rule
+gguf_* / mtmd_* (libmtmd, from 2026-11-30) symbol they define
+(..\wrapper\exports-windows.cmake) - the same rule
 the version script applies on Linux and the symbol list on macOS. Nothing in
 the vendored code is marked dllexport; the first win-x64 run showed that the
 LLAMA_API / GGML_API macros also sit on internal C++ functions, which then
@@ -191,14 +210,17 @@ has. A build that fails any check exits non-zero and must not be adopted.
 
   2. Required exports - dumpbin /exports must list EVERY LLAMA_API function
      declared in the include\llama.h the library was built from (extracted from
-     the header at gate time, so the list cannot drift), plus the ggml device
+     the header at gate time, so the list cannot drift), EVERY MTMD_API
+     function in the extern "C" part of tools\mtmd\mtmd.h and mtmd-helper.h
+     (from 2026-11-30), plus the ggml device
      enumeration and gguf metadata functions and the two codebrix_llama_*
      identity functions. (With the .pdb beside the DLL, dumpbin prints every
      export as "name = name (undecorated)"; the parser takes the first token
      after the RVA, and parsing zero names is itself a failure.)
 
-  3. Export surface - every exported name must start with llama_, ggml_, gguf_
-     or codebrix_llama_. A C++-mangled name starts with '?' and fails this.
+  3. Export surface - every exported name must start with llama_, ggml_, gguf_,
+     mtmd_ (from 2026-11-30) or codebrix_llama_. A C++-mangled name starts
+     with '?' and fails this.
      The generated .def is what makes it hold; the gate re-checks the finished
      file rather than trusting the generator.
 
@@ -214,8 +236,9 @@ has. A build that fails any check exits non-zero and must not be adopted.
 
   5. LoadLibrary smoke test - ..\smoke-test.c, built by the wrapper as
      smoke-test.exe, loads the STAGED DLL the way .NET does, resolves 75 entry
-     points, checks codebrix_llama_rid() equals the RID being built,
-     initialises the backend and enumerates devices.
+     points (106 from 2026-11-30, with libmtmd's), checks codebrix_llama_rid()
+     equals the RID being built, initialises the backend, enumerates devices
+     and (from 2026-11-30) calls mtmd_default_marker().
 
   6. Model regeneration - generate-test-model.exe must reproduce the committed
      conformance model BYTE FOR BYTE (sha256 in pins.env).

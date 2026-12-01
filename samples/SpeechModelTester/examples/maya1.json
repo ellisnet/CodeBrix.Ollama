@@ -1,0 +1,19 @@
+// Maya1 (maya-research/maya1 + the SNAC 24 kHz codec, hubertsiuzdak/snac_24khz).
+// Run from anywhere:  SpeechModelTester samples/SpeechModelTester/examples/maya1.json
+// "allowDownload" is false so that running this never starts a 6.7 GB download by surprise;
+// set it to true for the first run on a machine.
+{
+  "model": "maya1",
+  "text": "Welcome to the test. <laugh> This is working!",
+  "voice": "A warm, middle-aged female voice with an American accent, normal pitch and a calm, conversational pace.",
+  "allowDownload": false,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/maya1-test.wav",
+  "wavFormat": "pcm16",
+  "seed": 1234,
+  // The model card's own values, written out; the names are listed under GENERATION OVERRIDES in README.txt.
+  "generation": {
+    "temperature": 0.4,
+    "top_p": 0.9
+  }
+}

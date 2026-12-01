@@ -45,6 +45,14 @@ internal sealed class TokenizerExport
     /// <summary>Whether the tokenizer configuration says a space is put in front of the text.</summary>
     internal bool? AddSpacePrefix { get; set; }
 
+    /// <summary>
+    /// Whether decoding cleans up the spaces before punctuation - <c>tokenizer_config.json</c>'s
+    /// <c>clean_up_tokenization_spaces</c> - or <see langword="null"/> to write nothing. Only a road that ports a
+    /// version of the engine's converter that writes the key sets it; it is written last of all, after the chat
+    /// template, which is where the engine's special-vocabulary step writes it.
+    /// </summary>
+    internal bool? CleanSpaces { get; set; }
+
     /// <summary>Writes the tokenizer's key-values, in the order the engine's converter writes them.</summary>
     /// <param name="writer">The file being built.</param>
     internal void WriteTo(GgufWriter writer)
@@ -87,6 +95,11 @@ internal sealed class TokenizerExport
         if (ChatTemplate != null)
         {
             writer.AddString("tokenizer.chat_template", ChatTemplate);
+        }
+
+        if (CleanSpaces.HasValue)
+        {
+            writer.AddBoolean("tokenizer.ggml.clean_spaces", CleanSpaces.Value);
         }
     }
 

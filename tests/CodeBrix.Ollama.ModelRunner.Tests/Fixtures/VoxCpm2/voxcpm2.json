@@ -1,0 +1,1966 @@
+{
+  "format": "codebrix.voxcpm2.v1",
+  "kind": "voxcpm2",
+  "opset": 17,
+  "contrib_opset": 1,
+  "precision": "int8",
+  "linear_weights": {
+    "operator": "MatMulNBits",
+    "domain": "com.microsoft",
+    "bits": 8,
+    "block_size": 32,
+    "symmetric": true,
+    "zero_point": 128,
+    "scale": "max_abs_of_block / 127",
+    "rounding": "half_to_even",
+    "applies_to": "q/k/v (packed), o, gate, up and down projections of base_lm, residual_lm, the local encoder and the local DiT; every other weight is float32"
+  },
+  "model": {
+    "architecture": "voxcpm2",
+    "vocab_size": 73448,
+    "hidden_size": 2048,
+    "patch_size": 4,
+    "feat_dim": 64,
+    "scalar_quantization_latent_dim": 512,
+    "scalar_quantization_scale": 9,
+    "max_length": 8192,
+    "audio_start_token": 101,
+    "bos_token_id": 1,
+    "eos_token_id": 2,
+    "dit_hidden_size": 1024,
+    "local_encoder_positions": 5,
+    "local_dit_positions": 11,
+    "stacks": {
+      "base_lm": {
+        "module": "base_lm",
+        "hidden_size": 2048,
+        "intermediate_size": 6144,
+        "num_layers": 28,
+        "num_heads": 16,
+        "num_kv_heads": 2,
+        "head_dim": 128,
+        "rms_norm_eps": 1E-05,
+        "rope": true,
+        "rope_positions": 8192,
+        "causal": true,
+        "kv_cache": true
+      },
+      "residual_lm": {
+        "module": "residual_lm",
+        "hidden_size": 2048,
+        "intermediate_size": 6144,
+        "num_layers": 8,
+        "num_heads": 16,
+        "num_kv_heads": 2,
+        "head_dim": 128,
+        "rms_norm_eps": 1E-05,
+        "rope": false,
+        "rope_positions": 0,
+        "causal": true,
+        "kv_cache": true
+      },
+      "local_encoder": {
+        "module": "feat_encoder.encoder",
+        "hidden_size": 1024,
+        "intermediate_size": 4096,
+        "num_layers": 12,
+        "num_heads": 16,
+        "num_kv_heads": 2,
+        "head_dim": 128,
+        "rms_norm_eps": 1E-05,
+        "rope": true,
+        "rope_positions": 5,
+        "causal": false,
+        "kv_cache": false
+      },
+      "local_dit": {
+        "module": "feat_decoder.estimator.decoder",
+        "hidden_size": 1024,
+        "intermediate_size": 4096,
+        "num_layers": 12,
+        "num_heads": 16,
+        "num_kv_heads": 2,
+        "head_dim": 128,
+        "rms_norm_eps": 1E-05,
+        "rope": true,
+        "rope_positions": 11,
+        "causal": false,
+        "kv_cache": false
+      }
+    },
+    "rope": {
+      "type": "longrope",
+      "theta": 10000,
+      "long_factor_used": false,
+      "scaling_factor": 1,
+      "interleaved": false
+    }
+  },
+  "graphs": [
+    {
+      "role": "text_embedding",
+      "file": "voxcpm2_text_embedding.onnx",
+      "data": "voxcpm2_text_embedding.onnx.data",
+      "file_bytes": 480,
+      "data_bytes": 601686016,
+      "operators": [
+        "Gather"
+      ],
+      "inputs": [
+        {
+          "name": "input_ids",
+          "type": "int64",
+          "dims": [
+            1,
+            "sequence_length"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "inputs_embeds",
+          "type": "float32",
+          "dims": [
+            1,
+            "sequence_length",
+            2048
+          ]
+        }
+      ]
+    },
+    {
+      "role": "base_lm",
+      "file": "voxcpm2_base_lm.onnx",
+      "data": "voxcpm2_base_lm.onnx.data",
+      "file_bytes": 151915,
+      "data_bytes": 1499416576,
+      "operators": [
+        "Add",
+        "Cast",
+        "Div",
+        "MatMul",
+        "Mul",
+        "Shape",
+        "Sigmoid",
+        "SimplifiedLayerNormalization",
+        "Sub",
+        "Tanh",
+        "com.microsoft:GroupQueryAttention",
+        "com.microsoft:MatMulNBits",
+        "com.microsoft:SkipSimplifiedLayerNormalization"
+      ],
+      "inputs": [
+        {
+          "name": "inputs_embeds",
+          "type": "float32",
+          "dims": [
+            1,
+            "sequence_length",
+            2048
+          ]
+        },
+        {
+          "name": "past_key_values.0.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.0.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.1.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.1.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.2.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.2.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.3.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.3.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.4.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.4.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.5.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.5.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.6.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.6.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.7.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.7.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.8.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.8.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.9.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.9.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.10.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.10.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.11.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.11.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.12.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.12.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.13.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.13.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.14.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.14.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.15.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.15.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.16.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.16.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.17.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.17.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.18.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.18.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.19.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.19.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.20.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.20.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.21.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.21.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.22.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.22.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.23.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.23.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.24.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.24.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.25.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.25.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.26.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.26.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.27.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.27.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "hidden_states",
+          "type": "float32",
+          "dims": [
+            1,
+            "sequence_length",
+            2048
+          ]
+        },
+        {
+          "name": "fsq_hidden_states",
+          "type": "float32",
+          "dims": [
+            1,
+            "sequence_length",
+            2048
+          ]
+        },
+        {
+          "name": "present.0.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.0.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.1.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.1.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.2.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.2.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.3.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.3.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.4.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.4.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.5.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.5.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.6.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.6.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.7.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.7.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.8.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.8.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.9.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.9.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.10.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.10.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.11.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.11.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.12.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.12.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.13.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.13.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.14.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.14.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.15.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.15.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.16.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.16.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.17.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.17.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.18.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.18.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.19.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.19.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.20.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.20.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.21.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.21.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.22.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.22.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.23.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.23.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.24.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.24.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.25.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.25.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.26.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.26.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.27.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.27.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        }
+      ]
+    },
+    {
+      "role": "residual_lm",
+      "file": "voxcpm2_residual_lm.onnx",
+      "data": "voxcpm2_residual_lm.onnx.data",
+      "file_bytes": 46271,
+      "data_bytes": 458375168,
+      "operators": [
+        "Add",
+        "Cast",
+        "Concat",
+        "MatMul",
+        "Mul",
+        "Shape",
+        "Sigmoid",
+        "SimplifiedLayerNormalization",
+        "Sub",
+        "com.microsoft:GroupQueryAttention",
+        "com.microsoft:MatMulNBits",
+        "com.microsoft:SkipSimplifiedLayerNormalization"
+      ],
+      "inputs": [
+        {
+          "name": "lm_hidden_states",
+          "type": "float32",
+          "dims": [
+            1,
+            "sequence_length",
+            2048
+          ]
+        },
+        {
+          "name": "audio_embeds",
+          "type": "float32",
+          "dims": [
+            1,
+            "sequence_length",
+            2048
+          ]
+        },
+        {
+          "name": "past_key_values.0.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.0.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.1.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.1.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.2.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.2.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.3.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.3.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.4.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.4.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.5.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.5.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.6.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.6.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.7.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "past_key_values.7.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "past_sequence_length",
+            128
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "hidden_states",
+          "type": "float32",
+          "dims": [
+            1,
+            "sequence_length",
+            2048
+          ]
+        },
+        {
+          "name": "present.0.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.0.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.1.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.1.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.2.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.2.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.3.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.3.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.4.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.4.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.5.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.5.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.6.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.6.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.7.key",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        },
+        {
+          "name": "present.7.value",
+          "type": "float32",
+          "dims": [
+            1,
+            2,
+            "total_sequence_length",
+            128
+          ]
+        }
+      ]
+    },
+    {
+      "role": "local_encoder",
+      "file": "voxcpm2_local_encoder.onnx",
+      "data": "voxcpm2_local_encoder.onnx.data",
+      "file_bytes": 76197,
+      "data_bytes": 242342400,
+      "operators": [
+        "Add",
+        "Cast",
+        "Concat",
+        "Expand",
+        "Gather",
+        "MatMul",
+        "Mul",
+        "Shape",
+        "Sigmoid",
+        "SimplifiedLayerNormalization",
+        "Sub",
+        "com.microsoft:GroupQueryAttention",
+        "com.microsoft:MatMulNBits",
+        "com.microsoft:SkipSimplifiedLayerNormalization"
+      ],
+      "inputs": [
+        {
+          "name": "audio_features",
+          "type": "float32",
+          "dims": [
+            "patches",
+            4,
+            64
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "audio_embeds",
+          "type": "float32",
+          "dims": [
+            "patches",
+            2048
+          ]
+        }
+      ]
+    },
+    {
+      "role": "local_dit",
+      "file": "voxcpm2_local_dit.onnx",
+      "data": "voxcpm2_local_dit.onnx.data",
+      "file_bytes": 89176,
+      "data_bytes": 242875904,
+      "operators": [
+        "Add",
+        "Cast",
+        "Concat",
+        "Cos",
+        "Expand",
+        "MatMul",
+        "Mul",
+        "Reshape",
+        "Shape",
+        "Sigmoid",
+        "SimplifiedLayerNormalization",
+        "Sin",
+        "Slice",
+        "Sub",
+        "Transpose",
+        "Unsqueeze",
+        "com.microsoft:GroupQueryAttention",
+        "com.microsoft:MatMulNBits",
+        "com.microsoft:SkipSimplifiedLayerNormalization"
+      ],
+      "inputs": [
+        {
+          "name": "x",
+          "type": "float32",
+          "dims": [
+            "batch",
+            64,
+            4
+          ]
+        },
+        {
+          "name": "mu",
+          "type": "float32",
+          "dims": [
+            "batch",
+            2048
+          ]
+        },
+        {
+          "name": "t",
+          "type": "float32",
+          "dims": [
+            "batch"
+          ]
+        },
+        {
+          "name": "cond",
+          "type": "float32",
+          "dims": [
+            "batch",
+            64,
+            4
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "velocity",
+          "type": "float32",
+          "dims": [
+            "batch",
+            64,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "role": "heads",
+      "file": "voxcpm2_heads.onnx",
+      "data": "voxcpm2_heads.onnx.data",
+      "file_bytes": 2120,
+      "data_bytes": 33587200,
+      "operators": [
+        "Add",
+        "Concat",
+        "MatMul",
+        "Mul",
+        "Sigmoid"
+      ],
+      "inputs": [
+        {
+          "name": "lm_hidden",
+          "type": "float32",
+          "dims": [
+            "batch",
+            2048
+          ]
+        },
+        {
+          "name": "residual_hidden",
+          "type": "float32",
+          "dims": [
+            "batch",
+            2048
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "dit_mu",
+          "type": "float32",
+          "dims": [
+            "batch",
+            2048
+          ]
+        },
+        {
+          "name": "stop_logits",
+          "type": "float32",
+          "dims": [
+            "batch",
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "role": "audio_vae_decoder",
+      "file": "voxcpm2_audio_vae_decoder.onnx",
+      "data": "voxcpm2_audio_vae_decoder.onnx.data",
+      "file_bytes": 100578,
+      "data_bytes": 182986240,
+      "operators": [
+        "Add",
+        "Conv",
+        "ConvTranspose",
+        "Mul",
+        "Sin",
+        "Tanh"
+      ],
+      "inputs": [
+        {
+          "name": "latents",
+          "type": "float32",
+          "dims": [
+            "batch",
+            64,
+            "latent_frames"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "audio",
+          "type": "float32",
+          "dims": [
+            "batch",
+            1,
+            "1920*latent_frames"
+          ]
+        }
+      ]
+    }
+  ],
+  "kv_cache": {
+    "past_key": "past_key_values.{layer}.key",
+    "past_value": "past_key_values.{layer}.value",
+    "present_key": "present.{layer}.key",
+    "present_value": "present.{layer}.value",
+    "layout": "[1, num_kv_heads, positions, head_dim]",
+    "type": "float32",
+    "max_positions": 8192,
+    "prefill": "past tensors with positions = 0; present = the whole prompt",
+    "step": "past = the previous call\u0027s present; present positions = past \u002B new positions",
+    "graphs": {
+      "voxcpm2_base_lm.onnx": 28,
+      "voxcpm2_residual_lm.onnx": 8
+    },
+    "num_kv_heads": 2,
+    "head_dim": 128
+  },
+  "generation": {
+    "inference_timesteps": 10,
+    "cfg_value": 2,
+    "min_len": 2,
+    "max_len": 4096,
+    "max_len_ratio": 6,
+    "max_len_offset": 10,
+    "retry_badcase": true,
+    "retry_badcase_max_times": 3,
+    "retry_badcase_ratio_threshold": 6,
+    "temperature": 1,
+    "sway_sampling_coef": 1,
+    "use_cfg_zero_star": true,
+    "cfg_zero_star_epsilon": 1E-08,
+    "zero_init_fraction": 0.04,
+    "noise": "standard_normal",
+    "noise_shape": [
+      1,
+      64,
+      4
+    ],
+    "time_convention": "t = 1 is noise, t = 0 is data; Euler steps from t_span[0] = 1 down to 0"
+  },
+  "audio": {
+    "sample_rate": 48000,
+    "samples_per_latent_frame": 1920,
+    "samples_per_patch": 7680,
+    "latent_frames_per_patch": 4,
+    "latent_rate_hz": 25,
+    "encoder_sample_rate": 16000,
+    "sr_condition_bucket": 3,
+    "left_context_frames": 21,
+    "latent_layout": "[batch, feat_dim, latent_frames]; frame index = patch * patch_size \u002B frame within patch",
+    "range": "[-1, 1] (tanh)"
+  },
+  "tokenizer": {
+    "files": [
+      "tokenizer.json",
+      "tokenizer_config.json",
+      "special_tokens_map.json"
+    ],
+    "model": "tokenizer.json (Hugging Face tokenizers BPE, byte_fallback, SentencePiece-style normalizer Prepend(\u0027\u2581\u0027) \u002B Replace(\u0027 \u0027, \u0027\u2581\u0027), no pre-tokenizer)",
+    "add_special_tokens": false,
+    "text_preprocess": "replace every \u0027\\n\u0027 with \u0027 \u0027, then collapse every run of Unicode whitespace to one \u0027 \u0027; do not strip",
+    "split_multichar_cjk": "a token whose text with every \u0027\u2581\u0027 removed is in the vocabulary set S = {t : len(t) \u003E= 2 and every character in U\u002B4E00..U\u002B9FFF} is replaced by its characters (the \u0027\u2581\u0027 is dropped); each character is then looked up in the vocabulary, unknown -\u003E 0",
+    "append_token_ids": [
+      101
+    ],
+    "prompt": "(voice description)text - plain text, nothing parses the parentheses"
+  },
+  "source": {
+    "model": "hf.co/openbmb/VoxCPM2:7936080b41163874f38610f46f438e2c0757f9fd",
+    "repository": "openbmb/VoxCPM2",
+    "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
+    "model_checkpoint": "model.safetensors",
+    "model_dtype": "BF16",
+    "model_tensors_read": 577,
+    "audio_vae_checkpoint": "audiovae.pth",
+    "audio_vae_dtype": "F32",
+    "audio_vae_weight_norm": "weight_g/weight_v",
+    "audio_vae_tensors_read": 191,
+    "audio_vae_tensors_skipped": 121
+  },
+  "reference": {
+    "repository": "https://github.com/OpenBMB/VoxCPM",
+    "commit": "300e4260b509066151d623dc9c0aa922cf82232b"
+  }
+}

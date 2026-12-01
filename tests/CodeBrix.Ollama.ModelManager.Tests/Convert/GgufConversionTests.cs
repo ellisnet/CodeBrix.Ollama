@@ -247,7 +247,8 @@ public sealed class GgufConversionTests
         //Arrange
         using var checkpoint = new TempCheckpointDirectory("tinyllama-123k");
         checkpoint.RewriteConfig("\"rope_scaling\": null",
-            "\"rope_scaling\": {\"rope_type\": \"llama3\", \"factor\": 8.0}");
+            "\"rope_scaling\": {\"rope_type\": \"yarn\", \"factor\": 4.0, " +
+            "\"original_max_position_embeddings\": 4096}");
 
         //Act
         Func<Task> act = async () =>
@@ -258,7 +259,71 @@ public sealed class GgufConversionTests
         };
 
         //Assert
-        (await act.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("llama3");
+        (await act.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("yarn");
+    }
+
+    [Fact]
+    public async Task ConvertAsync_converts_a_checkpoint_shaped_like_maya1()
+    {
+        //Arrange
+        //Llama 3 rotary scaling, tied embeddings, BF16 weights split over two shards with an index, and a
+        //tokenizer.json as the only tokenizer - the shape of maya-research/maya1, at the size of a fixture.
+        using var checkpoint = new TempCheckpointDirectory(TokenizerJsonFixture.TiedVariant);
+        TokenizerJsonFixture.MakeMayaShaped(checkpoint);
+        float[] factors = new Llama3RopeScaling(32.0, 1.0, 4.0, 8192.0, 10000.0, 16).ComputeFactors();
+
+        //Act
+        using var destination = new MemoryStream();
+        ConvertResult result = await GgufConversion.ConvertAsync(checkpoint.DirectoryPath, destination,
+            new ConvertOptions { ModelId = "maya-research/maya1" }, TestContext.Current.CancellationToken);
+        byte[] produced = destination.ToArray();
+        GgufMetadata metadata = await ReadAsync(produced);
+
+        //Assert
+        result.TypeWritten.Should().Be(GgufOutputType.BF16);
+        result.TensorCount.Should().Be(21);
+        metadata.Tensors.Should().HaveCount(21);
+        metadata.Tensors[0].Name.Should().Be("rope_freqs.weight");
+        metadata.Tensors[0].Type.Should().Be(GgufTensorType.F32);
+        metadata.Tensors[0].Shape.Should().Equal(8ul);
+        metadata.Tensors[1].Name.Should().Be("token_embd.weight");
+        metadata.Tensors[1].Type.Should().Be(GgufTensorType.BF16);
+        metadata.Tensors.Any(tensor => tensor.Name == "output.weight").Should().BeFalse();
+        long start = metadata.TensorDataOffset + (long)metadata.Tensors[0].Offset;
+        for (int i = 0; i < factors.Length; i++)
+        {
+            System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(
+                produced.AsSpan((int)start + i * 4)).Should().Be(factors[i]);
+        }
+
+        metadata.Keys.Any(key => key.Contains("rope.scaling", StringComparison.Ordinal)).Should().BeFalse();
+        metadata.GetExactValue("llama.rope.freq_base").AsDouble().Should().Be(10000.0);
+        metadata.GetExactValue("llama.rope.dimension_count").AsUInt64().Should().Be(16ul);
+        metadata.GetExactValue("general.file_type").AsUInt64().Should().Be((ulong)GgufFileType.BF16);
+        metadata.GetExactValue("tokenizer.ggml.model").AsString().Should().Be("gpt2");
+        metadata.GetExactValue("tokenizer.ggml.pre").AsString().Should().Be("llama-bpe");
+        metadata.GetExactValue("tokenizer.ggml.bos_token_id").AsUInt64().Should().Be(300ul);
+        metadata.GetExactValue("tokenizer.ggml.eos_token_id").AsUInt64().Should().Be(301ul);
+        metadata.GetExactValue("tokenizer.ggml.padding_token_id").AsUInt64().Should().Be(305ul);
+        metadata.GetExactValue("tokenizer.ggml.add_bos_token").AsBoolean().Should().BeTrue();
+        metadata.GetExactValue("tokenizer.ggml.add_sep_token").AsBoolean().Should().BeFalse();
+        metadata.GetExactValue("tokenizer.chat_template").AsString()
+            .Should().Be("{{- bos_token }}{{ messages[0]['content'] }}");
+        metadata.GetExactValue("tokenizer.ggml.merges").AsStringArray().Should().HaveCount(40);
+
+        string[] tokens = metadata.GetExactValue("tokenizer.ggml.tokens").AsStringArray();
+        IReadOnlyList<int> types = TokenTypes(metadata);
+        tokens.Should().HaveCount(320);
+        types.Take(4).Should().OnlyContain(type => type == (int)GgufTokenType.Control);
+        types[4].Should().Be((int)GgufTokenType.Normal);
+        tokens[300].Should().Be("<|begin_of_text|>");
+        types[300].Should().Be((int)GgufTokenType.Control);
+        types[302].Should().Be((int)GgufTokenType.UserDefined);
+        types[304].Should().Be((int)GgufTokenType.UserDefined);
+        types[305].Should().Be((int)GgufTokenType.Control);
+        types[306].Should().Be((int)GgufTokenType.Control);
+        tokens[307].Should().Be("[PAD307]");
+        types[319].Should().Be((int)GgufTokenType.Unused);
     }
 
     [Fact]

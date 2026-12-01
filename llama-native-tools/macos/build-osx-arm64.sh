@@ -11,6 +11,10 @@
 #   unguarded-availability warnings showing the 11.0 floor was never real (README.txt, THE
 #   MINIMUM macOS VERSION). pins.env now says 13.3 and the wrapper fails the build on any such
 #   warning; the second run, at 13.3, is the one adopted. 30 s cold on 10 cores.
+#   RUN AGAIN 2026-11-30 at llama.cpp b12891 with libmtmd (macOS 27.2.1, Apple clang 21.0.0,
+#   cmake 4.4.5): passed every check on the first run, 43 s; adopted.
+#   RUN AGAIN 2026-12-01 with ../patches/001 and 002 applied (same machine and tools): passed every
+#   check on the first run, 38 s; adopted.
 #
 # USAGE
 #     cd llama-native-tools/macos

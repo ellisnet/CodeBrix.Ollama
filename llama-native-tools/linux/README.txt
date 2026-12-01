@@ -3,7 +3,21 @@ llama-native-tools/linux - building libcodebrix_llama.so for linux-x64,
                            linux-arm64 and linux-riscv64
 ================================================================================
 
->>> STATUS 2026-09-15: ALL THREE SLICES BUILT, GATED AND ADOPTED - on the
+>>> STATUS 2026-11-30: ALL THREE LINUX SLICES NEED REBUILDING BEFORE ANY RELEASE.
+    The vendored snapshot moved to llama.cpp b12891 (with libmtmd) and the
+    managed binding moved with it; the three .so files in the package are
+    still the b10221 builds of 2026-09-15 and the binding now refuses to load
+    them (it checks the commit in codebrix_llama_build_info()). Run
+    ./build.sh x64, arm64 and riscv64 again, adopt, regenerate
+    src/CodeBrix.Ollama.ModelRunner/Native/SHA256SUMS, and record each in
+    ../BUILD-PROVENANCE.txt. container-build.sh was updated for libmtmd on
+    2026-11-30 (the mtmd_ export prefix and the MTMD_API required-exports
+    check, exactly as macOS does them) but has NOT been run at b12891 - the
+    first run is also the first test of those lines, and of libmtmd (miniaudio,
+    stb_image, the static vendor-hash archive) under gcc 14, the static
+    libstdc++ link and -Wl,-z,defs. The osx slices built clean with it. <<<
+
+>>> STATUS 2026-09-15 (history): ALL THREE SLICES BUILT, GATED AND ADOPTED - on the
     x86_64 LMDE 7 laptop with podman 5.4.2: linux-x64 natively (24 s in the
     container), linux-arm64 and linux-riscv64 under qemu-user emulation (334 s
     and 311 s), exactly the route dav1d-native-tools took. Three things needed
@@ -192,7 +206,8 @@ LLAMA_CMAKE_OPTIONS_<ARCH>. The wrapper builds llama.cpp and ggml as static
 archives and links them whole-archive into ONE libcodebrix_llama.so, with
 libstdc++ and libgcc linked statically (so the only dynamic dependencies are
 glibc's own), a version script that exports only llama_* / ggml_* / gguf_* /
-codebrix_llama_*, and -Wl,-z,defs so an undefined symbol fails the link. It also
+mtmd_* (libmtmd, from 2026-11-30) / codebrix_llama_*, and -Wl,-z,defs so an
+undefined symbol fails the link. It also
 builds the three gate tools. See ../wrapper/CMakeLists.txt for the reasoning
 behind every one of those choices.
 
@@ -208,13 +223,15 @@ not be adopted. A binary that compiles is not necessarily a binary that works.
 
   2. Required exports - EVERY LLAMA_API function declared in the include/llama.h
      the library was built from (extracted from the header at gate time, so the
-     list cannot drift from the source), plus the ggml device-enumeration and
-     gguf metadata functions and the two codebrix_llama_* identity functions.
-     A missing symbol here is a crash in the field.
+     list cannot drift from the source), EVERY MTMD_API function in the
+     extern "C" part of tools/mtmd/mtmd.h and mtmd-helper.h (from 2026-11-30),
+     plus the ggml device-enumeration and gguf metadata functions and the two
+     codebrix_llama_* identity functions. A missing symbol here is a crash in
+     the field.
 
   3. Export surface - every exported symbol must start with llama_, ggml_,
-     gguf_ or codebrix_llama_. The version script enforces it at link time; the
-     gate re-checks the finished file.
+     gguf_, mtmd_ or codebrix_llama_. The version script enforces it at link
+     time; the gate re-checks the finished file.
 
   4. Dependencies - `ldd -r` must report no undefined symbols, and the only
      NEEDED libraries may be libc / libm / libpthread / libdl / librt and the

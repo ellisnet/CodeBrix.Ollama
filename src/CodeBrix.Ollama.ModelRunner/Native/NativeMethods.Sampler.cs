@@ -139,15 +139,22 @@ internal static unsafe partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial IntPtr llama_sampler_init_grammar_lazy_patterns(IntPtr vocab, byte* grammarStr, byte* grammarRoot, byte** triggerPatterns, nuint numTriggerPatterns, int* triggerTokens, nuint numTriggerTokens);
 
-    /// <summary>Repetition, frequency and presence penalties.</summary>
+    /// <summary>
+    /// Repetition, frequency and presence penalties. <paramref name="nVocab"/> is the vocabulary size
+    /// (<c>llama_vocab_n_tokens</c>); a <paramref name="penaltyLastN"/> of zero or less disables the sampler,
+    /// as does a repeat penalty of 1 with zero frequency and presence penalties.
+    /// </summary>
     [LibraryImport(NativeLibraryLoader.LibraryName)]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial IntPtr llama_sampler_init_penalties(int penaltyLastN, float penaltyRepeat, float penaltyFreq, float penaltyPresent);
+    internal static partial IntPtr llama_sampler_init_penalties(int nVocab, int penaltyLastN, float penaltyRepeat, float penaltyFreq, float penaltyPresent);
 
-    /// <summary>The DRY repetition sampler.</summary>
+    /// <summary>
+    /// The DRY repetition sampler. A <paramref name="dryPenaltyLastN"/> of zero or less disables it; at most
+    /// <c>LLAMA_DRY_MAX_SEQ_BREAKERS</c> (64) distinct sequence breakers are used.
+    /// </summary>
     [LibraryImport(NativeLibraryLoader.LibraryName)]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial IntPtr llama_sampler_init_dry(IntPtr vocab, int nCtxTrain, float dryMultiplier, float dryBase, int dryAllowedLength, int dryPenaltyLastN, byte** seqBreakers, nuint numBreakers);
+    internal static partial IntPtr llama_sampler_init_dry(IntPtr vocab, float dryMultiplier, float dryBase, int dryAllowedLength, int dryPenaltyLastN, byte** seqBreakers, nuint numBreakers);
 
     /// <summary>Adaptive-p: selects tokens near a target probability. Must come last in a chain.</summary>
     [LibraryImport(NativeLibraryLoader.LibraryName)]

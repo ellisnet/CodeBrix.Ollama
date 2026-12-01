@@ -9,7 +9,8 @@ namespace CodeBrix.Ollama.ModelRunner;
 /// <remarks>
 /// <para>
 /// These are the standard <c>ai.onnx</c> operators that the decoder graphs this library was built for use,
-/// plus a few that cost nothing and turn up constantly, plus the CONTRIBUTED operators that the model builders
+/// plus a few that cost nothing and turn up constantly, plus the one-dimensional <c>Conv</c> and
+/// <c>ConvTranspose</c> an audio decoder is made of, plus the CONTRIBUTED operators that the model builders
 /// and the quantizers emit: the block-quantized matrix multiply, grouped-query attention and the two
 /// root-mean-square normalizations.
 /// </para>
@@ -67,6 +68,8 @@ internal static class OnnxKernels
             new OnnxConcatKernel(),
             new OnnxConstantKernel(),
             new OnnxConstantOfShapeKernel(),
+            new OnnxConvKernel(),
+            new OnnxConvTransposeKernel(),
             new OnnxCosKernel(),
             new OnnxDivKernel(),
             new OnnxDynamicQuantizeLinearKernel(),

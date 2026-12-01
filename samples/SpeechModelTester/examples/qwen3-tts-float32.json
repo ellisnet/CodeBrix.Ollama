@@ -1,0 +1,14 @@
+// Qwen3-TTS VoiceDesign, live run (b): the same text, voice, language and seed as qwen3-tts-pcm16.json, written
+// as 32-bit float, so that the two files can be compared sample by sample. Run from anywhere:
+//   SpeechModelTester samples/SpeechModelTester/examples/qwen3-tts-float32.json
+{
+  "model": "qwen3-tts-voicedesign",
+  "text": "Hello! This is Qwen speaking from the CodeBrix speech model tester. I hope my voice sounds just the way it was described.",
+  "voice": "A warm, friendly young woman with a clear, gentle voice and a slight smile in her tone.",
+  "language": "en",
+  "allowDownload": true,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/qwen3-tts-float32.wav",
+  "wavFormat": "float32",
+  "seed": 1234
+}

@@ -32,6 +32,9 @@ internal unsafe struct LlamaContextParams
     /// <summary>The largest number of outputs in one micro-batch; 0 means <see cref="NBatch"/>.</summary>
     public uint NOutputsMax;
 
+    /// <summary>The largest number of outputs per sequence; 0 means <see cref="NOutputsMax"/>.</summary>
+    public uint NOutputsMaxPerSeq;
+
     /// <summary>The threads used when generating one token at a time.</summary>
     public int NThreads;
 
@@ -74,9 +77,6 @@ internal unsafe struct LlamaContextParams
     /// <summary>The YaRN original context size.</summary>
     public uint YarnOrigCtx;
 
-    /// <summary>The key/value cache defragmentation threshold; upstream has deprecated it.</summary>
-    public float DefragThold;
-
     /// <summary>A per-tensor evaluation callback for the scheduler, or null.</summary>
     public delegate* unmanaged[Cdecl]<void*, byte, void*, byte> CbEval;
 
@@ -88,6 +88,15 @@ internal unsafe struct LlamaContextParams
 
     /// <summary>The element type of the value cache.</summary>
     public GgmlType TypeV;
+
+    /// <summary>
+    /// The device cache, in bytes, for the mixture-of-experts weights kept in host memory, split among the devices
+    /// like the layers; 0 disables it. Upstream marks it experimental.
+    /// </summary>
+    public nuint MoeCacheSize;
+
+    /// <summary>The share of the expert-cache misses computed on the CPU instead of uploaded; 0 uploads them all.</summary>
+    public float MoeCacheCpuShare;
 
     /// <summary>Returning non-zero from this aborts <c>llama_decode</c>; null disables it.</summary>
     public delegate* unmanaged[Cdecl]<void*, byte> AbortCallback;

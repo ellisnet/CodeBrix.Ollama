@@ -17,7 +17,9 @@ itself and ships inside the package; an ONNX graph runs on an interpreter
 written in managed code inside the same assembly, which needs nothing installed
 at all and runs wherever .NET runs. The GGUF road is everything from here to
 QUANTIZING A GGUF MODEL below; the ONNX road is the one section RUNNING ONNX
-MODELS. They share the package and nothing else.
+MODELS. They share the package and nothing else -- except SPEECH, the third
+kind of work, whose models run on either road or on both at once and which has
+the section GENERATING SPEECH, after RUNNING ONNX MODELS, to itself.
 
 What it does with a GGUF file, through one interface:
 
@@ -45,6 +47,19 @@ And what it does with an ONNX graph, on managed code with NOTHING installed:
      same IRunningModel contract; and the MuseCoco drivers, which turn musical
      attributes, or a text prompt through them, into MIDI. See RUNNING ONNX
      MODELS below.
+
+And what it does with text it is asked to SAY, through a contract of its own:
+
+  7. TEXT TO SPEECH -- one interface, ISpeechModel, over three published
+     models converted from their publishers' original files: Maya1 (a GGUF
+     language model on the native engine and the SNAC codec as an ONNX graph
+     on the managed interpreter), Qwen3-TTS 1.7B VoiceDesign (two GGUF files,
+     both on the native engine) and VoxCPM2 (seven ONNX graphs, all managed).
+     The voice is described in plain words, a seed makes the audio
+     repeatable, and the result is float samples with a one-call save to a
+     WAV file -- which WaveFile also writes for audio of your own. The audio
+     comes back whole when the call ends; nothing is streamed. See
+     GENERATING SPEECH below.
 
 Everything that touches the engine is async and takes a CancellationToken
 last, with a default. The template engines, the parsers and the schema-to-
@@ -117,14 +132,17 @@ KEY NAMESPACES / USINGS
 
 That is the whole story. The library declares ONE namespace and every public
 type lives in it, on BOTH roads -- the ONNX types are in the same namespace as
-the GGUF ones and need no second using. The repository folders (Contracts/,
-Options/, Common/, Native/, Engine/, Templates/Jinja/, Templates/OllamaGo/,
-Parsing/, Grammar/, Onnx/, Drivers/, Midi/, Tokenizers/) are FILE ORGANIZATION
-ONLY, not namespaces: `using CodeBrix.Ollama.ModelRunner.Engine;` is a CS0246
-error. Everything under Native/, Engine/, Onnx/, Drivers/, Midi/ and
-Tokenizers/ is internal -- the P/Invoke surface, the worker thread, the decode
-loop, the ONNX interpreter, its operators and the model drivers are reached
-only through the public entry points and their interfaces. You will also want
+the GGUF ones and need no second using, and neither do the speech types. The
+repository folders (Contracts/, Options/, Common/, Native/, Engine/,
+Templates/Jinja/, Templates/OllamaGo/, Parsing/, Grammar/, Onnx/, Drivers/,
+Midi/, Tokenizers/, Audio/, Speech/) are FILE ORGANIZATION ONLY, not
+namespaces: `using CodeBrix.Ollama.ModelRunner.Engine;` is a CS0246 error.
+Everything under Native/, Engine/, Onnx/, Drivers/, Midi/, Tokenizers/, Audio/
+and Speech/ is internal -- the P/Invoke surface, the worker thread, the decode
+loop, the ONNX interpreter, its operators, the model drivers (the speech
+drivers among them), the WAV reader and writer underneath WaveFile, and the
+seed and noise helpers are reached only through the public entry points and
+their interfaces. You will also want
 the ordinary framework usings: System, System.Collections.Generic,
 System.Threading and System.Threading.Tasks.
 
@@ -585,6 +603,8 @@ it behaves under Ollama:
     float TypicalP        = 1.0f   1.0 disables
     float RepeatPenalty   = 1.1f   1.0 disables
     int   RepeatLastN     = 64     0 disables; -1 means the whole context
+                                   (see the change below); any other
+                                   negative value disables, as 0 does
     float PresencePenalty = 0.0f
     float FrequencyPenalty = 0.0f
     uint? Seed            = null   null -> a fresh seed per request
@@ -616,6 +636,17 @@ their random generators and inference implementations differ.
 PENALTIES SEE ONLY WHAT THIS REQUEST GENERATED, not the prompt: RepeatLastN is
 a window over the generated tokens. That is a deliberate deviation from the
 engine's own command-line front end, which feeds it the prompt as well.
+
+RepeatLastN = -1 IS A BEHAVIOUR CHANGE, AND A BUG FIX. Earlier releases handed
+-1 to the engine unchanged, and the engine treats ANY negative window as nought
+-- which turns the penalties sampler off. So until this release, -1 ("the
+whole context") silently DISABLED the repeat, presence and frequency
+penalties. It is now replaced by the context's length before it reaches the
+engine, and the penalties apply over everything generated in the context, as
+the documentation always said. An application that set -1 was running with no
+penalty at all and will now get different text for the same seed; to keep the
+old output, say what it was actually getting: RepeatLastN = 0, which turns all
+three penalties off exactly as -1 used to.
 
 FINISH REASONS
 
@@ -1211,6 +1242,10 @@ the examples and how to measure your own machine.
     WHAT IS SUPPORTED AND WHAT IS REFUSED
     HOW CLOSE THE NUMBERS ARE
     WHAT BELONGS TO YOU AND NOT TO THIS PACKAGE
+
+The speech models that run on this road -- VoxCPM2 entirely, and the SNAC
+codec behind Maya1 -- are not loaded through anything above: they have entry
+points of their own, in GENERATING SPEECH, the section after this one.
 
 WHICH ENTRY POINT TO USE
 ------------------------
@@ -1875,13 +1910,36 @@ The exception is ModelLoadException and the message names the node, the
 operator and the domain where those apply, and lists what the engine does
 implement where that helps.
 
-    OPERATORS      41 of them: the standard set a decoder of this kind uses,
-                   plus the contributed operators the model builders and
-                   quantizers emit -- MatMulNBits, GroupQueryAttention,
-                   SkipSimplifiedLayerNormalization,
+    OPERATORS      43 of them: the standard set a decoder of this kind uses,
+                   the one-dimensional Conv and ConvTranspose an audio decoder
+                   is made of, and the contributed operators the model
+                   builders and quantizers emit -- MatMulNBits,
+                   GroupQueryAttention, SkipSimplifiedLayerNormalization,
                    SimplifiedLayerNormalization, DynamicQuantizeLinear and
                    MatMulInteger. An operator the engine does not implement is
                    refused by name, with its domain, at the node that uses it.
+                   GroupQueryAttention honours causal = 0 (attention in both
+                   directions), which the VoxCPM2 bundle's local encoder and
+                   diffusion transformer use and stock ONNX Runtime does not
+                   implement -- so that bundle runs here and not there.
+    CONVOLUTIONS   Conv and ConvTranspose (ai.onnx, opsets 13 to 23) over an
+                   [N, C, L] float input only. Implemented: kernel_shape,
+                   strides, dilations, pads, group (depthwise and channel
+                   multipliers included), an optional bias, auto_pad NOTSET
+                   and VALID, and on ConvTranspose output_padding. REFUSED AT
+                   LOAD, by name: a node that slides over two or more axes or
+                   whose weight has fewer than three dimensions; auto_pad
+                   SAME_UPPER, SAME_LOWER or anything unknown; VALID with
+                   non-zero pads; negative pads, or pads not two long; a
+                   stride, dilation or group below one; a group that does not
+                   divide the channels; a kernel_shape the weight disagrees
+                   with, or a computed weight with no kernel_shape; a weight
+                   or bias that is not float or not the right shape;
+                   ConvTranspose's output_shape and an output_padding it
+                   cannot use. A constant weight is packed once, at load. AT
+                   RUN TIME an input that is not rank 3, that has the wrong
+                   number of channels or that is too short to give any output
+                   fails with InferenceException naming the node.
     OPERATOR SETS  ai.onnx 13 to 23. An older set is REFUSED rather than run:
                    several operators changed meaning at 13 without changing
                    shape, so running an opset-12 graph under the newer meaning
@@ -2054,8 +2112,11 @@ TICKS       absolute, from the start of the piece;
 REFUSED     text: ChatAsync, ChatToEndAsync, RenderChatPromptAsync,
             EmbedAsync, SetLoraAdaptersAsync, and GenerationOptions.Grammar /
             .JsonSchema / .JsonMode -- all NotSupportedException by name
-GRAPHS      opsets ai.onnx 13 to 23; 41 operators; float, int64, int32 and
-            bool at the edge; everything else refused at LOAD, by name
+GRAPHS      opsets ai.onnx 13 to 23; 43 operators, one-dimensional Conv and
+            ConvTranspose among them; float, int64, int32 and bool at the
+            edge; everything else refused at LOAD, by name
+SPEECH      VoxCPM2, and Maya1's SNAC codec, run on this road through their
+            own entry points: see GENERATING SPEECH
 PAIRING     ModelManager resolves a name to paths, you hand the paths here.
             INSTALL BOTH PACKAGES AT THE SAME VERSION
 
@@ -2118,6 +2179,694 @@ COMMON PITFALLS ON THIS ROAD
 14. DO NOT hand a GGUF file to OnnxModel or an .onnx file to ModelRunner
     .LoadAsync. They are two roads through one package and neither reads the
     other's format; each says so.
+
+
+GENERATING SPEECH
+=================
+This package also turns TEXT INTO SPEECH. One interface, ISpeechModel, sits
+over three published text-to-speech models, each loaded by a static entry
+point of its own, and each converted beforehand from its publisher's ORIGINAL
+files -- no community conversion is relied on anywhere. What sits underneath
+differs from model to model, and none of it shows through the interface:
+
+    MODEL                ENTRY POINT          AUDIO        RUNS ON
+    Maya1                Maya1SpeechModel     24 kHz mono  a GGUF language
+    (maya-research/                                        model on the native
+    maya1)                                                 engine, and the SNAC
+                                                           codec as an ONNX
+                                                           graph on the managed
+                                                           interpreter
+    Qwen3-TTS 1.7B       Qwen3TtsSpeechModel  24 kHz mono  two GGUF files on the
+    VoiceDesign                                            native engine: the
+    (Qwen/Qwen3-TTS-                                       talker, and a
+    12Hz-1.7B-                                             projector run by
+    VoiceDesign)                                           libmtmd
+    VoxCPM2              VoxCpm2SpeechModel   48 kHz mono  seven ONNX graphs on
+    (openbmb/VoxCPM2)                                      the managed
+                                                           interpreter; nothing
+                                                           native at all
+
+NOTHING IS FETCHED, NOTHING IS INSTALLED AND THERE IS NO PYTHON. Every load
+takes paths to files that already exist; the separate
+CodeBrix.Ollama.ModelManager package is what makes those files, once, from the
+publishers' repositories (WHERE THE FILES COME FROM, below). Maya1 and
+Qwen3-TTS need the native library, exactly as any GGUF model does; VoxCPM2
+never loads it and runs wherever .NET 10 runs.
+
+ONE CALL, ONE PIECE OF AUDIO. SynthesizeAsync takes the text, an optional
+description of the voice, an optional language and an optional seed, and
+hands back the whole of the audio when it ends, as float samples with a
+one-call save to a WAV file. Nothing is streamed while it is generated, and
+there is no voice cloning: no reference audio goes in anywhere.
+
+    THE CONTRACT                  ISpeechModel, the request, the result
+    THE THREE MODELS              loading, defaults, languages, refusals
+    WHERE THE FILES COME FROM     and the two-package example
+    SEEDS AND REPEATABILITY
+    LONG TEXT
+    WHAT IT COSTS                 speed and memory, measured
+    ERRORS
+    WRITING A WAV FILE            WaveFile and WaveSampleFormat, exactly
+    SPEECH -- QUICK REFERENCE
+    COMMON PITFALLS WITH SPEECH
+
+THE CONTRACT
+------------
+    public interface ISpeechModel : IDisposable, IAsyncDisposable
+    {
+        SpeechModelMetadata Metadata { get; }
+
+        Task<SpeechResult> SynthesizeAsync(
+            SpeechRequest request,
+            CancellationToken cancellationToken = default);
+    }
+
+SpeechRequest -- one piece of speech. Constructors () and (string text).
+
+    string  Text              required; spoken AS WRITTEN -- nothing is
+                              trimmed, normalized or expanded -- and it may
+                              carry the tags in Metadata.InlineTags
+    string  VoiceDescription  null -> the model's default voice. Free text:
+                              age, gender, accent, pitch, timbre, pacing,
+                              emotion. IGNORED by a model whose
+                              Metadata.AcceptsVoiceDescription is false
+    string  Language          null -> left to the model. A BCP-47 tag,
+                              compared by its primary subtag and ignoring
+                              case, so "en-GB" and "EN" both match "en". One
+                              the model does not list in Metadata.Languages
+                              is REFUSED (ArgumentException), not ignored
+    uint?   Seed              null -> a fresh seed; 0 to 4294967294 are
+                              accepted, 0xFFFFFFFF is
+                              ArgumentOutOfRangeException at assignment
+    SpeechGenerationOptions Options  null -> the model's published settings
+
+SpeechGenerationOptions -- per-request overrides, EVERY ONE NULLABLE, and
+null means "the value the model was published with". The same name means the
+same thing on every model; a model that has no such setting REFUSES it by name
+with NotSupportedException rather than ignoring it, and a value outside its
+range is ArgumentOutOfRangeException.
+
+    float? Temperature        finite and at least 0
+    float? TopP               above 0 and at most 1; 1 keeps every token
+    int?   TopK               at least 0; 0 keeps every token
+    float? RepetitionPenalty  finite and above 0; 1 applies none
+    int?   MaxNewTokens       at least 1; reaching it ends the call with
+                              FinishReason.Length and the audio cut off
+    int?   MinNewTokens       at least 0 and at most the effective maximum;
+                              the model cannot end the audio before it
+
+A "TOKEN" IS THE MODEL'S OWN UNIT: for Maya1 a language-model token (about 82
+of them make a second of audio, seven to a frame of 85.3 ms); for Qwen3-TTS a
+frame of 80 ms; for VoxCPM2 a patch of 0.16 s.
+
+SpeechResult -- the audio. Public constructor (samples, sampleRate, channels,
+seed, finishReason, statistics), for a stand-in of your own.
+
+    float[]  Samples          nominally in [-1, 1], interleaved when there is
+                              more than one channel (all three models write
+                              mono), exactly as the decoder wrote them: NO
+                              gain, normalization or clipping is applied
+    int      SampleRate       Metadata.SampleRate
+    int      Channels         1 for every model here
+    long     FrameCount       Samples.Length / Channels
+    TimeSpan Duration
+    uint     Seed             the seed that was used -- the request's, or the
+                              fresh one drawn. Pass it back to reproduce
+    FinishReason FinishReason Stop (the model ended the audio itself),
+                              Length (MaxNewTokens reached first) or
+                              ContextFull (the context or cache filled first)
+    bool     IsTruncated      Length or ContextFull: the audio is cut off
+    SpeechStatistics Statistics  never null
+    byte[]   ToWave(WaveSampleFormat format = WaveSampleFormat.Pcm16)
+    Task     SaveAsync(string path,
+                 WaveSampleFormat format = WaveSampleFormat.Pcm16,
+                 CancellationToken cancellationToken = default)
+
+SpeechStatistics -- int PromptTokens, GeneratedTokens (not counting the one
+that ended the audio), AudioTokens (the generated ones that became audio),
+DiscardedTokens (the ones that did not: anything outside the audio codes, an
+incomplete last frame, a retried attempt -- nought in a normal run), Retries
+(VoxCPM2 only), CodecFrames; TimeSpan PromptDuration, GenerationDuration,
+DecodeDuration (the codec), TotalDuration (preparing the prompt included);
+double TokensPerSecond over GenerationDuration. On METAL, PromptDuration of the
+two GGUF models reads close to nought: the prompt's decode returns before the
+GPU has finished, and the time lands in the first generation step instead --
+the same as GenerationStatistics on the GGUF road.
+
+SpeechModelMetadata -- string Kind ("maya1", "qwen3-tts" or "voxcpm2"); int
+SampleRate; int Channels; bool AcceptsVoiceDescription;
+IReadOnlyList<string> Languages (primary subtags; empty means the model takes
+no language and a request must leave it null); IReadOnlyList<string>
+InlineTags (tags recognised inside the text; empty when there are none). Public
+constructor, for a stand-in.
+
+ONE SYNTHESIS AT A TIME PER INSTANCE. A second SynthesizeAsync that arrives
+while one is running is REFUSED with InferenceException rather than queued,
+and the refusal leaves the running one untouched; load a second instance to
+synthesize two at once. CANCELLING stops the call at the next token, frame or
+graph node, throws OperationCanceledException, and leaves the model ready for
+the next call. Dispose the model to release its weights -- `await using`.
+
+ISpeechModel is an ordinary interface: implement it yourself to stand in for a
+real model in an application's tests, with SpeechResult and
+SpeechModelMetadata built by their public constructors.
+
+THE THREE MODELS
+----------------
+MAYA1 -- Maya1SpeechModel. A 3B Llama-architecture language model that speaks
+ENGLISH in a voice described in plain words, writing seven SNAC audio codes per
+85 ms frame; the codes become a 24 kHz waveform through the decoder of SNAC
+(hubertsiuzdak/snac_24khz). Two pieces, both local: the GGUF on the native
+engine, and the codec bundle (snac_decoder.onnx and the snac_decoder.json that
+describes it) on the managed interpreter.
+
+    Task<ISpeechModel> Maya1SpeechModel.LoadFromFilesAsync(
+        string modelPath,                              // the Maya1 GGUF
+        IReadOnlyDictionary<string, string> snacFiles, // name -> path
+        Maya1Options options = null,
+        CancellationToken cancellationToken = default)
+
+    Task<ISpeechModel> Maya1SpeechModel.LoadFromDirectoryAsync(
+        string modelPath, string snacDirectory,
+        Maya1Options options = null,
+        CancellationToken cancellationToken = default)
+
+    Metadata         Kind "maya1", 24000 Hz, mono, takes a voice
+                     description, Languages ["en"], and 20 InlineTags:
+                     <angry> <appalled> <chuckle> <cry> <curious>
+                     <disappointed> <excited> <exhale> <gasp> <giggle> <gulp>
+                     <laugh> <laugh_harder> <mischievous> <sarcastic>
+                     <scream> <sigh> <sing> <snort> <whisper>
+    DEFAULTS         the model card's, as constants on Maya1SpeechModel:
+                     DefaultTemperature 0.4, DefaultTopP 0.9, DefaultTopK 50,
+                     DefaultRepetitionPenalty 1.1 over the WHOLE prompt and
+                     output (no window), DefaultMaxNewTokens 2048 (292 frames,
+                     about 24.8 s), DefaultMinNewTokens 28 (four frames,
+                     before which only end-of-speech is held back), and
+                     DefaultVoiceDescription, the card's own example
+
+    Maya1Options
+      uint   ContextSize        = 4096   the prompt plus everything it may
+                                         generate. About 115 KB of cache per
+                                         token; the trained 131,072 would cost
+                                         about 15 GB. 0 is ArgumentException
+      int?   GpuLayers, Threads, BatchThreads, MaxThreads
+                                         as on ModelRunnerOptions
+      ModelLoadMode LoadMode    = MemoryMap
+      OnnxRunnerOptions SnacOptions = null  the codec's runner options
+      string DefaultVoiceDescription = Maya1SpeechModel
+                                         .DefaultVoiceDescription; blank is
+                                         ArgumentException
+      bool   PrependExtraBos    = false  true puts one more
+                                         <|begin_of_text|> in front, as the
+                                         publisher's code did from November
+                                         2025 to October 2026 -- for comparing
+                                         with audio made then, nothing else
+
+WHAT IT DOES IS THE MODEL CARD'S REFERENCE INFERENCE: the card's prompt
+framing, the card's sampling in transformers' order, stopping ONLY on
+end-of-speech (not on <|eot_id|>, although the GGUF marks that as an
+end-of-generation token); the codes unpacked from frames of seven exactly as
+the card unpacks them, an incomplete last frame dropped; the codec's noise
+drawn from the request's seed; and the first 2048 samples dropped, as the
+card's batch path drops them (a single frame of audio is kept whole). A '"' in
+the voice description is written as "'", as the prompt format needs. Two
+differences remain: top-k keeps exactly k tokens where transformers also keeps
+ties at the k-th, and the random stream is the engine's, not PyTorch's.
+
+REFUSED: a language other than English (ArgumentException); text or a voice
+description that spells out one of the model's CONTROL TOKENS other than the
+expressive tags above (ArgumentException naming the token -- it would change
+the prompt's structure rather than be spoken); a prompt that, with
+MaxNewTokens, needs more than ContextSize (ArgumentException giving the
+numbers). AT LOAD, with ModelLoadException naming what was found: a GGUF whose
+vocabulary is not Maya1's (156,960 tokens, the speech control tokens and tags
+where the card puts them), and a codec bundle that is not the 24 kHz SNAC
+decoder Maya1 writes codes for. A run that produces not one complete frame is
+InferenceException carrying the seed.
+
+QWEN3-TTS -- Qwen3TtsSpeechModel. Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign: a voice
+described in plain words, ten languages, 24 kHz. TWO GGUF FILES, BOTH ON THE
+NATIVE ENGINE: the talker, a 28-layer Qwen3 language model that writes the
+first of sixteen audio codes for every 80 ms frame, and the projector (the
+"mmproj"), run by the libmtmd compiled into this package's native library,
+which holds the code predictor that writes the other fifteen and the code2wav
+decoder that turns frames into samples.
+
+    Task<ISpeechModel> Qwen3TtsSpeechModel.LoadFromFilesAsync(
+        string modelPath,          // the talker: ResolvedModel.ModelPath
+        string projectorPath,      // the projector: ProjectorPaths[0]
+        Qwen3TtsOptions options = null,
+        CancellationToken cancellationToken = default)
+
+    Metadata         Kind "qwen3-tts", 24000 Hz, mono; takes a voice
+                     description (VoiceDesign); Languages read from the
+                     model's vocabulary -- ten for the 1.7B checkpoints: en,
+                     de, es, zh, ja, fr, ko, ru, it, pt; no InlineTags.
+                     Language null, or Qwen3TtsSpeechModel.AutoLanguage
+                     ("auto", any case), leaves it to the model, which is the
+                     reference's default. Qwen's own examples name the
+                     language in English (language="Chinese"); this contract
+                     takes the CODE, and "Chinese" is refused as a language
+                     the model does not list - map names to codes yourself
+                     (samples/SpeechModelTester does)
+    DEFAULTS         the checkpoint's generation_config.json, as constants on
+                     Qwen3TtsSpeechModel: DefaultTemperature 0.9, DefaultTopP
+                     1.0, DefaultTopK 50, DefaultRepetitionPenalty 1.05 over
+                     every code generated so far, DefaultMaxNewTokens 2048
+                     frames (163.84 s; the reference allows 8192, which needs
+                     a ContextSize above 8192), DefaultMinNewTokens 2; and
+                     for the code predictor DefaultSubtalkerTemperature 0.9,
+                     DefaultSubtalkerTopK 50, DefaultSubtalkerTopP 1.0.
+                     SamplesPerFrame is 1920
+
+    Qwen3TtsOptions
+      uint   ContextSize        = 4096   prompt rows plus every frame;
+                                         114,688 bytes of cache per position,
+                                         470 MB at the default, 3.8 GB at the
+                                         trained 32,768. 0 is ArgumentException
+      int?   GpuLayers                   0 keeps the talker on the CPU, and
+                                         the projector with it
+      int?   Threads, BatchThreads, MaxThreads
+                                         as on ModelRunnerOptions; Threads is
+                                         used by the talker and the projector
+      ModelLoadMode LoadMode    = MemoryMap
+      string DefaultVoiceDescription = null  null is the reference's own
+                                         behaviour: no description at all, and
+                                         the model picks a voice -- a
+                                         DIFFERENT one for every seed
+      float  SubtalkerTemperature = 0.9  finite and above 0
+      int    SubtalkerTopK      = 50     at least 0; 0 keeps every code
+      float  SubtalkerTopP      = 1.0    above 0 and at most 1
+    (A Subtalker value out of range is ArgumentException at load. The code
+    predictor's settings are fixed for the model's life, and it applies no
+    repetition penalty, as the reference applies none.)
+
+WHAT IT DOES IS THE REFERENCE INFERENCE -- QwenLM/Qwen3-TTS's
+generate_voice_design, non-streaming, the VoiceDesign default: the prompt laid
+out row for row as the reference lays it out; the talker's code sampled over
+the 2048 audio codes and end-of-speech only, in transformers' order, with
+end-of-speech held back for the first two frames; every frame, the code
+predictor samples the other fifteen; code2wav decodes the frames in windows of
+72. The code predictor's temperature takes effect only because of a small
+patch to the engine (THE NATIVE LIBRARY): upstream llama.cpp ignores it.
+
+THE VARIANT IS TOLD FROM THE FILES AT LOAD. VoiceDesign is what this driver is
+for. Its sibling Base (Qwen3-TTS-12Hz-1.7B-Base) also loads, reports
+AcceptsVoiceDescription false and speaks with no description and no reference
+voice, in a voice of its own choosing -- a sanity path, since the voice
+cloning Base exists for is not offered. A CustomVoice checkpoint, whose prompt
+names one of its built-in speakers, is REFUSED with ModelLoadException.
+
+REFUSED: text or a voice description holding one of the model's added control
+tokens (ArgumentException naming it); a language it does not list
+(ArgumentException); a prompt that, with MaxNewTokens, needs more than
+ContextSize (ArgumentException giving the numbers). AT LOAD, with
+ModelLoadException: a talker that is not qwen3tts or whose vocabulary lacks
+the codec and text control tokens where the checkpoint puts them, and a
+projector that does not run libmtmd's Qwen3-TTS pipeline at 24 kHz mono. A
+talker that ends the speech before its first frame is InferenceException
+carrying the seed.
+
+VOXCPM2 -- VoxCpm2SpeechModel. openbmb/VoxCPM2: a 2B tokenizer-free model that
+speaks thirty languages at 48 kHz in a voice described in plain words, run
+ENTIRELY ON THE MANAGED INTERPRETER from the bundle ModelManager's
+ExportRoute.VoxCpm2 writes: seven graphs (the token embedding, the
+text-semantic language model with its key/value cache, the residual acoustic
+language model with its cache, the local encoder, the local diffusion
+transformer, the heads and the audio VAE decoder), each with its .onnx.data
+side file, a voxcpm2.json (format codebrix.voxcpm2.v1) holding every constant,
+and the publisher's own tokenizer files. No native library, no Python.
+
+    Task<ISpeechModel> VoxCpm2SpeechModel.LoadFromFilesAsync(
+        IReadOnlyDictionary<string, string> bundleFiles,   // name -> path
+        VoxCpm2Options options = null,
+        CancellationToken cancellationToken = default)
+
+    Task<ISpeechModel> VoxCpm2SpeechModel.LoadFromDirectoryAsync(
+        string bundleDirectory,
+        VoxCpm2Options options = null,
+        CancellationToken cancellationToken = default)
+
+    Metadata         Kind "voxcpm2", 48000 Hz, mono, takes a voice
+                     description, no InlineTags. Languages is
+                     VoxCpm2SpeechModel.Languages: the model card's thirty,
+                     with Norwegian also as nb and nn and Cantonese, Wu and
+                     Min Nan (yue, wuu, nan) beside Chinese -- 35 tags. The
+                     model takes NO language input and reads the language
+                     from the text, so a request's language is only CHECKED
+    DEFAULTS         the publisher's VoxCPM.generate defaults, as constants
+                     on VoxCpm2SpeechModel: DefaultInferenceTimesteps 10,
+                     DefaultCfgValue 2.0, DefaultMaxAttempts 3,
+                     DefaultMaxNewTokens 4096 patches (about 655 s),
+                     DefaultMinNewTokens 4
+
+    VoxCpm2Options
+      int    InferenceTimesteps = 10     Euler steps per patch, at least 1.
+                                         CFG-Zero* skips the first, so ten
+                                         steps run the diffusion transformer
+                                         nine times a patch -- nine tenths of
+                                         the cost. Fewer is proportionally
+                                         faster and coarser
+      float  CfgValue           = 2.0    classifier-free guidance scale,
+                                         finite and at least 0; higher follows
+                                         the text and description more closely
+      bool   RetryBadCase       = true   the publisher's retry_badcase
+      int    MaxAttempts        = 3      at least 1, the first included; the
+                                         last is kept even when it is bad
+      OnnxRunnerOptions RunnerOptions = null  for all seven graphs
+
+THE SAMPLING SETTINGS DO NOT EXIST FOR THIS MODEL. Its language models emit
+hidden states, not tokens, and each patch is drawn from seeded noise by a
+flow-matching sampler, so SpeechGenerationOptions.Temperature, TopP, TopK and
+RepetitionPenalty are REFUSED by name with NotSupportedException; the
+sampler's own settings are VoxCpm2Options. MaxNewTokens is the most PATCHES a
+call may write -- and the reference's own cap of int(6 * L + 10) patches for a
+text of L tokens still applies under it -- and MinNewTokens the fewest.
+
+WHAT IT DOES IS THE PUBLISHER'S VOICE DESIGN. The text the model reads is
+"(description)text": the description stripped and put in ASCII parentheses
+straight in front of the text, with no space, or the text alone when there is
+no description, with whitespace collapsed as the publisher's code collapses
+it. It is tokenized with the publisher's tokenizer (Chinese multi-character
+words split into characters), with no beginning-of-sequence token and the
+audio-start token appended. Then patch by patch: the two language models give
+the hidden states, the diffusion transformer turns seeded noise into four
+latent frames over InferenceTimesteps Euler steps with guidance, and the stop
+head decides when the audio ends. A RUN THAT DOES NOT END -- six or more
+patches per text token -- is a bad case: it is thrown away and run again with
+the next seed (seed + 1, then seed + 2), up to MaxAttempts, and
+Statistics.Retries says how often. The audio VAE decodes the latents; audio
+longer than 200 latent frames (8 s) is decoded in chunks with 21 frames of
+left context, which matched a whole decode to within 4e-8. The key/value cache
+holds 8192 positions for the text and every patch: a run that reaches it ends
+with FinishReason.ContextFull.
+
+REFUSED: blank text (ArgumentException); text or a description that holds one
+of the tokenizer's control tokens (ArgumentException); a language not in the
+list (ArgumentException); a text so long the cache has no room for a single
+patch (ArgumentException); the four sampling settings (NotSupportedException).
+AT LOAD, with ModelLoadException: a missing file; a voxcpm2.json that is not
+codebrix.voxcpm2.v1 or whose constants disagree with each other; a tokenizer
+that disagrees with the bundle; a graph whose inputs or outputs differ from
+what voxcpm2.json declares.
+
+THE BUNDLE IS FOR THIS PACKAGE'S INTERPRETER. Its local encoder and diffusion
+transformer use GroupQueryAttention with causal = 0, which this interpreter
+implements and stock ONNX Runtime does not. Export it at Precision "int8"
+(8-bit linear weights, about 3.3 GB); the export's DEFAULT precision is
+"fp32", a genuine all-float bundle of about 9.2 GB that does not run on a
+16 GB machine. Cloning and continuation from reference audio are not part of
+the bundle: the VAE encoder they need is not exported.
+
+WHERE THE FILES COME FROM, AND THE TWO PACKAGES TOGETHER
+--------------------------------------------------------
+NONE OF THE THREE IS PUBLISHED IN A FORM THESE ENTRY POINTS READ AS IT IS. The
+separate CodeBrix.Ollama.ModelManager package makes the files, once, from each
+publisher's ORIGINAL Hugging Face repository, in managed code with nothing
+installed and no Python; its AGENT-README has every step:
+
+    MODEL       PULL                         THEN, IN ModelManager
+    Maya1       maya-research/maya1          ConvertToGgufAsync: one GGUF
+                                             (ModelPath)
+                hubertsiuzdak/snac_24khz     ExportToOnnxAsync with
+                                             ExportRoute.SnacDecoder:
+                                             snac_decoder.onnx and .json
+    Qwen3-TTS   Qwen/Qwen3-TTS-12Hz-1.7B-    ConvertToGgufAsync: ONE stored
+                VoiceDesign                  model of TWO files, the talker
+                                             (ModelPath) and the projector
+                                             (ProjectorPaths[0])
+    VoxCPM2     openbmb/VoxCPM2              ExportToOnnxAsync with
+                                             ExportRoute.VoxCpm2 and
+                                             Precision "int8": seven graphs,
+                                             voxcpm2.json, tokenizer files
+
+THE SEAM IS PATHS, as everywhere else in this package -- a GGUF path, a
+projector path, or a name-to-path pair per file of a bundle:
+
+    using CodeBrix.Ollama.ModelManager;
+    using CodeBrix.Ollama.ModelRunner;
+
+    using ModelStore store = new ModelStore();
+
+    static Dictionary<string, string> FilesOf(ResolvedModel resolved)
+    {
+        Dictionary<string, string> files = new Dictionary<string, string>();
+        foreach (ResolvedFile file in resolved.Files)
+            files[file.Name] = file.BlobPath;
+        return files;
+    }
+
+    // Each name is whatever OutputName the conversion or export was stored
+    // under; these four are examples.
+    ResolvedModel maya1 = await store.ResolveAsync("maya1:gguf");
+    ResolvedModel snac = await store.ResolveAsync("snac-24khz:onnx");
+    await using ISpeechModel maya = await Maya1SpeechModel
+        .LoadFromFilesAsync(maya1.ModelPath, FilesOf(snac));
+
+    ResolvedModel qwen = await store.ResolveAsync("qwen3-tts:gguf");
+    await using ISpeechModel designer = await Qwen3TtsSpeechModel
+        .LoadFromFilesAsync(qwen.ModelPath, qwen.ProjectorPaths[0]);
+
+    ResolvedModel vox = await store.ResolveAsync("voxcpm2:onnx");
+    await using ISpeechModel narrator = await VoxCpm2SpeechModel
+        .LoadFromFilesAsync(FilesOf(vox));
+
+A bundle already laid out as a directory -- by the store's MaterializeAsync,
+or by hand -- loads with LoadFromDirectoryAsync instead. INSTALL BOTH PACKAGES
+AT THE SAME VERSION; the rule and the failure are the ones under LOADING BY
+PATH, AND THE TWO PACKAGES TOGETHER.
+
+samples/SpeechModelTester in the repository does all of this end to end for
+the three models -- pull, convert or export, load, synthesize, save -- from a
+settings file; its README.txt is the walkthrough.
+
+SEEDS AND REPEATABILITY
+-----------------------
+THE SEED DECIDES THE AUDIO. Leave SpeechRequest.Seed null and a fresh one is
+drawn; either way SpeechResult.Seed reports the seed that was used, so ANY
+result can be reproduced by passing its seed back. A model that draws random
+numbers in more than one place draws all of them from that one seed: Maya1's
+sampler and the SNAC codec's noise; Qwen3-TTS's talker (drawn in managed code)
+and its code predictor (drawn on the projector's graph by libmtmd's own
+generator, seeded from it); VoxCPM2's diffusion noise, attempt k drawing from
+the seed plus k.
+
+A SEED REPRODUCES THE AUDIO ON THE SAME MODEL FILES, SETTINGS, BUILD AND
+HARDWARE -- not across them, and never the publisher's own output. The
+reference implementations draw with PyTorch's generator; this package draws
+from its own documented one (xoshiro256** started through SplitMix64, with
+the Box-Muller transform for normal noise) or from the engine's, so no seed
+reproduces a reference waveform sample for sample, and a GPU run differs from
+a CPU run in the last digits. The distribution is the publisher's, which is
+what decides how the speech sounds.
+
+LONG TEXT
+---------
+ONE CALL WRITES ONE UTTERANCE, and every model has a longest piece of audio it
+will write in one call: Maya1 2048 tokens, about 24.8 s, and it was trained on
+clips of one to fourteen seconds; Qwen3-TTS 2048 frames, 163.84 s, by default;
+VoxCPM2 int(6 * L + 10) patches for L text tokens, within its 8192-position
+cache. SPLIT LONG TEXT AT SENTENCE BOUNDARIES -- for Maya1, pieces of about
+thirty words -- synthesize each piece with the SAME voice description (and,
+for the most consistent voice, the same seed), and join the samples; every
+piece comes back mono at the model's one sample rate, so joining is
+concatenating arrays. A piece that reached a limit comes back with IsTruncated
+set: split it further rather than raising the limit.
+
+WHAT IT COSTS
+-------------
+Measured on an Apple M2 Pro, Release build. Your machine will differ; the
+proportions will not much.
+
+    Maya1       the BF16 GGUF on Metal generates about 21 to 24 tokens a
+                second against about 82 tokens per second of audio --
+                roughly four seconds of work per second of speech. The SNAC
+                decode on the managed interpreter takes about 0.3 s per
+                second of audio (2.5 s for 8.5 s). Cache: about 115 KB per
+                token of ContextSize, so about 470 MB at the default. The
+                first load measured 23.8 s, later ones about 0.8 s
+    Qwen3-TTS   on Metal, FASTER than real time: about 20 frames a second
+                against 12.5 frames per second of audio, 0.8 to 0.95 s of
+                work per second of speech with code2wav included. The first
+                load took 6 to 6.5 s, later ones about 1 s. Cache: 470 MB at
+                the default ContextSize
+    VoxCPM2     CPU only, managed: about 3.3 GB of weights, loaded once and
+                held for the life of the model, plus a few hundred megabytes
+                of working memory. About three seconds per 0.16 s patch --
+                some twenty times slower than real time, nine tenths of it in
+                the diffusion transformer; a five-second sentence took 95 to
+                102 s, and the whole process peaked at 3.4 to 4.0 GB.
+                InferenceTimesteps trades that against quality
+
+THE THREAD SETTINGS are the ones under THREADS: HOW MANY ARE USED, AND HOW TO
+CONTROL IT, on the road each piece runs on: Threads, BatchThreads and
+MaxThreads on Maya1Options and Qwen3TtsOptions for the GGUF pieces, and an
+OnnxRunnerOptions -- Maya1Options.SnacOptions, VoxCpm2Options.RunnerOptions --
+for the graphs. The engine's log lines, the projector's included, go to
+ModelRunner.SetLogHandler like any other.
+
+ERRORS
+------
+    ArgumentNullException   a null request or file dictionary
+    ArgumentException       empty text (blank, for VoxCPM2); a language the
+                            model does not list; text or a description that
+                            holds a control token; a prompt that needs more
+                            context or cache than the model was loaded with;
+                            a path not set; an Options value out of range at
+                            load (a ContextSize of 0, a blank Maya1 default
+                            description, a Subtalker or VoxCPM2 setting
+                            outside its range)
+    ArgumentOutOfRangeException  a SpeechGenerationOptions value outside its
+                            range; SpeechRequest.Seed = 0xFFFFFFFF
+    NotSupportedException   a SpeechGenerationOptions setting the model has
+                            no use for -- VoxCPM2's four sampling settings.
+                            A FRAMEWORK exception, outside
+                            ModelRunnerException
+    ModelLoadException      a file missing or unreadable; a GGUF, projector,
+                            codec or bundle that is not the model the entry
+                            point loads; a Qwen3-TTS CustomVoice checkpoint
+    InferenceException      a second synthesis while one is running; a run
+                            that produced no audio (the message carries the
+                            seed); a failure inside the engine or a graph
+    NativeLibraryException  Maya1 and Qwen3-TTS only: the native library
+                            could not be loaded or is not the build this
+                            binding expects -- see THE NATIVE LIBRARY, which
+                            says why that is EXPECTED on Linux and Windows in
+                            this source tree today
+    ObjectDisposedException a model used after it was disposed
+    OperationCanceledException  a cancelled call
+    InvalidOperationException   the mismatched-package guard
+
+WRITING A WAV FILE
+------------------
+WaveFile turns float audio -- samples, a sample rate and a channel count --
+into a WAV file, in memory, onto a stream or into a file. It is public and
+general: SpeechResult.ToWave and SpeechResult.SaveAsync are one-line calls to
+it, and it writes audio of your own just as well. It needs nothing installed
+and is written from the published RIFF format, little-endian throughout.
+
+    byte[] WaveFile.Write(ReadOnlySpan<float> samples, int sampleRate,
+        int channels, WaveSampleFormat format)
+
+    Task WaveFile.WriteAsync(Stream stream, ReadOnlyMemory<float> samples,
+        int sampleRate, int channels, WaveSampleFormat format,
+        CancellationToken cancellationToken = default)
+
+    Task WaveFile.WriteAsync(string path, ReadOnlyMemory<float> samples,
+        int sampleRate, int channels, WaveSampleFormat format,
+        CancellationToken cancellationToken = default)
+
+WRITING TO MEMORY IS SYNCHRONOUS; writing to a stream or a file is
+asynchronous only, because that is where the I/O is.
+
+WaveSampleFormat says how each sample is stored:
+
+    Pcm16 = 0     16-bit signed integer PCM, format tag 1
+                  (WAVE_FORMAT_PCM) -- what every player reads, and the
+                  default of ToWave and SaveAsync. A 44-BYTE HEADER: RIFF,
+                  WAVE, a 16-byte fmt chunk, then data. Each sample is
+                  CLAMPED to [-1, 1], multiplied by 32,767 in double
+                  precision and ROUNDED TO NEAREST, A TIE AWAY FROM ZERO, so
+                  -32,768 is never written; NaN is written as 0
+    Float32 = 1   32-bit IEEE float, format tag 3 (WAVE_FORMAT_IEEE_FLOAT) --
+                  every sample written BIT FOR BIT as generated, not clamped
+                  and not rounded, at twice the size. A 58-BYTE HEADER: the
+                  18-byte fmt chunk (cbSize 0) and a 'fact' chunk holding
+                  the number of sample frames, both of which the format
+                  requires of a non-PCM file
+
+THE SAMPLES ARE INTERLEAVED when there is more than one channel, and their
+count must be a whole number of frames (ArgumentException otherwise). A file
+whose RIFF size would pass 4 GiB is REFUSED with ArgumentException rather
+than written with a size that wraps round -- about 2.1 billion 16-bit samples,
+or a day of 24 kHz mono -- and an in-memory file is also limited to what one
+array holds, about 2 GB. A format that is not one of the two, a channel count
+below 1 or beyond what the header holds, or a sample rate below 1 or whose
+byte rate does not fit 32 bits is ArgumentOutOfRangeException.
+
+A FILE: an existing file at the path is replaced; the arguments are checked
+BEFORE the file is opened, so a refused call leaves an existing file
+untouched; a write that fails or is cancelled part of the way through DELETES
+what it wrote rather than leave a file whose header promises samples it does
+not hold. A STREAM: it must be writable (ArgumentException), is written from
+where it is positioned, a block at a time, and is LEFT OPEN.
+
+This package WRITES WAV files; it does not read them.
+
+SPEECH -- QUICK REFERENCE
+-------------------------
+CONTRACT    ISpeechModel { Metadata; SynthesizeAsync(request, ct) }
+MAYA1       await using ISpeechModel m = await Maya1SpeechModel
+                .LoadFromFilesAsync(ggufPath, snacFiles, maya1Options);
+QWEN3-TTS   ... await Qwen3TtsSpeechModel
+                .LoadFromFilesAsync(talkerPath, projectorPath, qwenOptions);
+VOXCPM2     ... await VoxCpm2SpeechModel
+                .LoadFromFilesAsync(bundleFiles, voxOptions);
+            Maya1 and VoxCPM2 also LoadFromDirectoryAsync
+REQUEST     new SpeechRequest(text) { VoiceDescription, Language, Seed,
+            Options = new SpeechGenerationOptions { ... } }
+RESULT      SpeechResult r = await m.SynthesizeAsync(request);
+            r.Samples (float, mono), SampleRate, Duration, Seed,
+            FinishReason, IsTruncated, Statistics
+SAVE        await r.SaveAsync(path);                 16-bit PCM
+            await r.SaveAsync(path, WaveSampleFormat.Float32);  bit-exact
+RATES       Maya1 24000, Qwen3-TTS 24000, VoxCPM2 48000 -- read SampleRate
+DEFAULTS    Maya1      t 0.4, top-p 0.9, top-k 50, penalty 1.1, 28 to 2048
+                       tokens
+            Qwen3-TTS  t 0.9, top-p 1.0, top-k 50, penalty 1.05, 2 to 2048
+                       frames; code predictor t 0.9, top-k 50, top-p 1.0
+            VoxCPM2    10 steps, guidance 2.0, 3 attempts, 4 to 4096
+                       patches; sampling settings REFUSED
+LANGUAGES   Maya1 en; Qwen3-TTS ten, or null / "auto"; VoxCPM2 35 tags,
+            checked only
+SEED        null -> fresh, reported in the result; same seed, files,
+            settings, build and hardware -> same samples
+ONE AT A TIME  a second concurrent SynthesizeAsync is InferenceException
+NOT HERE    streamed audio, voice cloning or reference audio, Qwen3-TTS
+            CustomVoice, a WAV reader
+
+COMMON PITFALLS WITH SPEECH
+---------------------------
+ 1. DO NOT send a chapter in one call. Split at sentence boundaries, use the
+    same voice description for every piece, and check IsTruncated on each.
+
+ 2. DO NOT assume 24 kHz. VoxCPM2 writes 48,000 samples a second; read
+    SpeechResult.SampleRate rather than hard-coding a rate into a player or a
+    file header.
+
+ 3. DO NOT set Temperature, TopP, TopK or RepetitionPenalty for VoxCPM2. They
+    are refused with NotSupportedException by name; its sampler's settings
+    are VoxCpm2Options.
+
+ 4. DO NOT export VoxCPM2 at ModelManager's default precision. It is "fp32",
+    about 9.2 GB, and it does not run on a 16 GB machine; pass "int8".
+
+ 5. DO NOT expect a seed to reproduce the publisher's own audio, or audio
+    made on other hardware or another build. It reproduces this package's
+    output on the same files, settings, build and hardware.
+
+ 6. DO NOT leave the voice description null and expect one voice across
+    pieces. With no description Qwen3-TTS picks a different voice for every
+    seed; describe the voice, and keep the seed, for a consistent one.
+
+ 7. DO NOT write a model's control tokens into the text to steer it. They are
+    refused; Maya1's expressive tags, in Metadata.InlineTags, are the only
+    markup any of the three accepts.
+
+ 8. DO NOT raise MaxNewTokens past what ContextSize holds on Maya1 or
+    Qwen3-TTS. The prompt and every token or frame must fit together, and the
+    ArgumentException gives the numbers; raise ContextSize with it.
+
+ 9. DO NOT call SynthesizeAsync twice at once on one instance. The second
+    call is refused, not queued; load a second instance.
+
+10. DO NOT expect VoxCPM2 to be quick. It runs on the processor, about twenty
+    times slower than real time on an M2 Pro; synthesize ahead of need.
+
+11. DO NOT expect Maya1 or Qwen3-TTS to load on Linux or Windows from this
+    source tree until their native libraries have been rebuilt; THE NATIVE
+    LIBRARY says why. VoxCPM2 is unaffected.
 
 
 THREADS: HOW MANY ARE USED, AND HOW TO CONTROL IT
@@ -2910,7 +3659,9 @@ Exception. Catch the base type to catch all of it.
                                  a quantization the engine refused. ON THE ONNX
                                  ROAD it is also every graph or bundle the
                                  managed engine refuses to load, naming what
-                                 it refused
+                                 it refused. FOR SPEECH it is a model file,
+                                 projector, codec or bundle that is not the
+                                 model its entry point loads
       InferenceException         a decode failed, was aborted, or ran out of
                                  context memory; a prompt longer than the
                                  context; an empty prompt; an embedding input
@@ -2918,7 +3669,9 @@ Exception. Catch the base type to catch all of it.
                                  comes from a model with no embedding output.
                                  ON THE ONNX ROAD it is a run that could not
                                  proceed and a second run started while one is
-                                 in flight
+                                 in flight. FOR SPEECH it is a second
+                                 synthesis started while one is running, and
+                                 a run that produced no audio
       ChatTemplateException      a chat template would not parse or would not
                                  render this request; the Native dialect was
                                  asked to render tools
@@ -2939,7 +3692,8 @@ OperationCanceledException, InvalidOperationException (calling a member of a
 model from inside an await foreach over that same model; and, on either road,
 the mismatched-package guard described under RUNNING ONNX MODELS),
 NotSupportedException (a member of IRunningModel, or a constraint setting, that
-an ONNX bundle cannot honour -- it is a framework exception and this catch-all
+an ONNX bundle cannot honour, and a SpeechGenerationOptions setting a speech
+model has no use for -- it is a framework exception and this catch-all
 does NOT catch it), and IOException and UnauthorizedAccessException from the
 file system, unwrapped.
 
@@ -2954,14 +3708,61 @@ THE NATIVE LIBRARY
 ==================
 NAME: codebrix_llama -- libcodebrix_llama.dylib on macOS,
 libcodebrix_llama.so on Linux, codebrix_llama.dll on Windows. It is the
-engine's unchanged C API plus two identity functions, built from vendored
-source by this repository and committed; nothing downloads or compiles
-anything at run time.
+engine's C API, and that of libmtmd (below), plus two identity functions,
+built from vendored source by this repository and committed; nothing
+downloads or compiles anything at run time.
+
+THE ENGINE IS llama.cpp b12891 (commit ce94c097, 2026-12-01; llama 1.1.0-dev,
+ggml 1.1.1). The vendored source is upstream's, unmodified; the build applies
+TWO SMALL PATCHES to a scratch copy of it, both needed by the Qwen3-TTS speech
+driver: one gives two token-embedding getters C linkage so the library can
+export them (upstream leaves them C++-mangled), and one makes the Qwen3-TTS
+code predictor apply the temperature it is given, which upstream ignores.
+
+LIBMTMD IS INSIDE. llama.cpp's multimodal library is compiled into the same
+file, and the Qwen3-TTS speech driver uses it to run that model's projector
+(see GENERATING SPEECH). NOTHING ELSE IN THIS PACKAGE USES IT: chat still
+takes text only, and ModelRunner.LoadAsync loads no projector. libmtmd also
+carries image and audio decoders (stb_image; miniaudio for WAV, MP3 and FLAC),
+and the library exports their entry points. ModelRunner never calls them --
+nothing in its API takes an image or an audio file -- but code of your own
+that calls those exports directly decodes whatever it is given IN-PROCESS;
+treat untrusted media accordingly. The video helper is not built.
+
+SECURITY. b12891 carries the upstream fixes for CVE-2026-116816 (a heap
+out-of-bounds write in the plamo2 tokenizer while a crafted model loads) and
+CVE-2026-116840 (an integer overflow in the GGUF parser), both of which
+affected b10221, the engine this package was built on before. Two are still
+open upstream at b12891, and neither is reachable through this package's own
+API: CVE-2026-116467, an abort in the mirostat samplers on non-finite logits
+(this package's sampler chain never adds a mirostat sampler), and
+CVE-2026-17500 / CVE-2026-17501, a null dereference and uncontrolled recursion
+in upstream's json-schema-to-grammar.cpp, which is not compiled into the
+library. This package's own JsonSchemaGrammar IS a port of that file, and it
+has not yet been checked for the same cases: do not hand it a JSON schema from
+a source you do not trust. Load model files you trust, too -- a GGUF file is
+parsed by native code.
 
 RUNTIME IDENTIFIERS SHIPPED: win-x64, win-arm64, osx-x64, osx-arm64,
 linux-x64, linux-arm64, linux-riscv64. Backends: the CPU on every one, plus
 Metal on osx-arm64. There is no CUDA, ROCm or Vulkan build in this version, so
-GpuLayers has nothing to offload to except on Apple Silicon.
+GpuLayers has nothing to offload to except on Apple Silicon. On Metal, THE
+FIRST LOAD IN A PROCESS COMPILES THE ENGINE'S SHADERS (some thirty groups of
+them), so it is noticeably slower than the loads after it.
+
+*** THIS SOURCE TREE, AS OF 2026-12-01: THE LINUX AND WINDOWS NATIVES ARE OUT
+OF STEP. *** Only the two macOS libraries (osx-arm64, osx-x64) have been
+rebuilt at b12891, with libmtmd and both patches. The five Linux and Windows
+libraries (linux-x64, linux-arm64, linux-riscv64, win-x64, win-arm64) are
+still the b10221 builds, and the check described below REFUSES them: on those
+platforms every GGUF load -- ModelRunner.LoadAsync, ProbeAsync, QuantizeAsync,
+and the Maya1 and Qwen3-TTS speech models -- fails with a
+NativeLibraryException saying that the library's build record does not name
+commit ce94c097. The ONNX road, VoxCPM2 included, never loads the native and is
+unaffected. NO PACKAGE MAY BE PUBLISHED FROM THIS TREE until those five have
+been rebuilt from the b12891 snapshot WITH THE PATCHES, gated and adopted;
+MAINTAINER-README.txt carries the checklist. This paragraph is removed when
+that is done.
 
 WHERE IT IS FOUND, in this order, under both AppContext.BaseDirectory and the
 directory the managed assembly sits in:
@@ -3255,6 +4056,62 @@ EXAMPLE 6 - CANCELLING A LONG GENERATION
 
     Console.WriteLine(after.Text);
 
+EXAMPLE 7 - SPEAK TWO SENTENCES IN A DESCRIBED VOICE AND SAVE A WAV FILE
+------------------------------------------------------------------------
+    // The Maya1 GGUF and the SNAC decoder bundle, as CodeBrix.Ollama
+    // .ModelManager made them (GENERATING SPEECH has the two-package form).
+    await using ISpeechModel model = await Maya1SpeechModel
+        .LoadFromDirectoryAsync(
+            "/models/maya1-bf16.gguf",
+            "/models/snac_24khz-onnx",
+            new Maya1Options { ContextSize = 4096 });
+
+    Console.WriteLine($"{model.Metadata.Kind}, "
+        + $"{model.Metadata.SampleRate} Hz, "
+        + $"tags: {string.Join(" ", model.Metadata.InlineTags)}");
+
+    string voice = "Calm female narrator in her 40s, british accent, "
+        + "low pitch, warm timbre, measured pacing.";
+
+    // Long text is split by the caller: one sentence per call here, the
+    // same voice and the same seed for both, and the samples joined.
+    string[] sentences =
+    {
+        "The lighthouse had stood on the point for a hundred years.",
+        "Nobody remembered who lit it last. <sigh>",
+    };
+
+    List<float> joined = new List<float>();
+    uint? seed = null;
+
+    foreach (string sentence in sentences)
+    {
+        SpeechResult result = await model.SynthesizeAsync(
+            new SpeechRequest(sentence)
+            {
+                VoiceDescription = voice,
+                Language = "en",
+                Seed = seed,
+            });
+
+        seed = result.Seed;          // reuse the first call's fresh seed
+        joined.AddRange(result.Samples);
+
+        Console.WriteLine($"{result.Duration.TotalSeconds:F2} s, "
+            + $"{result.FinishReason}, seed {result.Seed}, "
+            + $"{result.Statistics.TokensPerSecond:F1} tokens/s"
+            + (result.IsTruncated ? " -- TRUNCATED, split further" : ""));
+    }
+
+    // 16-bit PCM, which every player reads; WaveSampleFormat.Float32 keeps
+    // every sample exactly as generated.
+    await WaveFile.WriteAsync(
+        "/tmp/lighthouse.wav",
+        joined.ToArray(),
+        model.Metadata.SampleRate,
+        model.Metadata.Channels,
+        WaveSampleFormat.Pcm16);
+
 
 MINIMUM VIABLE PROJECT TEMPLATE
 ===============================
@@ -3365,6 +4222,10 @@ PERFORMANCE TIPS
     that suits a big server oversubscribes a small one. THREADS: HOW MANY ARE
     USED, AND HOW TO CONTROL IT has the rule, the precedence and a program
     that measures your own machine in a minute.
+  - LOAD A SPEECH MODEL ONCE AND SYNTHESIZE MANY TIMES. Its load is the
+    expensive part, and the loaded model is ready for call after call. For
+    VoxCPM2, which runs on the processor, VoxCpm2Options.InferenceTimesteps
+    is the one dial that trades speed for quality in proportion.
 
 
 COMMON PITFALLS TO AVOID
@@ -3457,6 +4318,14 @@ COMMON PITFALLS TO AVOID
     that cost real speed; THREADS: HOW MANY ARE USED, AND HOW TO CONTROL IT
     has seven more pitfalls that belong to the thread settings on both roads.
 
+21. DO NOT set RepeatLastN = -1 expecting the behaviour of earlier releases.
+    It used to turn the penalties OFF by accident; it now means the whole
+    context, as documented. Use RepeatLastN = 0 for no penalty.
+
+22. DO NOT hand a whole chapter to a speech model, assume 24 kHz, or set
+    sampling options on VoxCPM2. GENERATING SPEECH has these and eight more
+    pitfalls that belong to speech alone.
+
 
 WHAT THIS PACKAGE DOES NOT DO
 =============================
@@ -3476,7 +4345,19 @@ Do NOT reach for this package to:
     it.
   - RUN A MULTIMODAL MODEL. Vision and audio projectors are not loaded and
     images cannot be put into a message; ModelDetails reports what the file
-    says about encoders, and that is all this version does with them.
+    says about encoders, and that is all this version does with them. The
+    native library does contain libmtmd now, but the only thing that uses it
+    is the Qwen3-TTS speech driver, to run that model's own projector.
+  - STREAM AUDIO, OR CLONE A VOICE. A speech model hands back the whole of
+    its audio when the call ends; nothing is played or delivered while it is
+    generated. No reference audio goes in anywhere: the voice is described in
+    words, or left to the model. Qwen3-TTS's CustomVoice checkpoint (built-in
+    speakers) is refused, and the Base checkpoint's cloning is not offered.
+  - READ AUDIO FILES. WaveFile writes WAV files; nothing here reads one, and
+    nothing plays audio.
+  - SPEAK THROUGH ANY MODEL BUT THE THREE. Speech is Maya1, Qwen3-TTS
+    VoiceDesign (and Base) and VoxCPM2, each with a driver of its own; another
+    text-to-speech model is not loaded by any of them.
   - SPECULATIVE DECODING with a draft model, or the multi-token-prediction
     layers some models carry. LoadMtpLayers exists, costs memory and is
     reserved for that path; nothing uses it in this version.
@@ -3509,10 +4390,12 @@ This package IS for: loading a GGUF file into your own process; completing a
 prompt; holding a conversation through the model's own chat template, with
 reasoning and tool calls separated out for you; embedding text; constraining
 output to a grammar or a JSON schema; tokenizing; reading everything the engine
-knows about a model file; rewriting a GGUF file at a smaller quantization; and
+knows about a model file; rewriting a GGUF file at a smaller quantization;
 -- on the other road, with nothing installed at all -- running an ONNX graph,
 generating streamed MIDI music from a MIDI model or from MuseCoco attributes,
-and generating text from an ONNX text bundle.
+and generating text from an ONNX text bundle; and, across both, turning text
+into speech in a voice described in words with Maya1, Qwen3-TTS or VoxCPM2,
+and saving it as a WAV file.
 
 
 TROUBLESHOOTING
@@ -3529,6 +4412,18 @@ TROUBLESHOOTING
 is 'y'"
     The wrong native reached the output folder. Check the publish's runtimes/
     layout, and whether a RuntimeIdentifier was set for a different platform.
+
+"...reports the build record '...', which does not name upstream llama.cpp
+commit ce94c097" -- on Linux or Windows
+    EXPECTED IN THIS SOURCE TREE AS OF 2026-12-01. The binding is at llama.cpp
+    b12891, and only the two macOS natives have been rebuilt; the five Linux
+    and Windows natives are still the b10221 builds and are refused on
+    purpose, because the parameter structures changed between the two. No
+    setting works round it. The native libraries have to be rebuilt from the
+    b12891 snapshot with both patches and adopted (MAINTAINER-README.txt), and
+    no package may be published before that. Meanwhile the ONNX road, VoxCPM2
+    among it, runs on every platform. On macOS, the same message means a stale
+    copy of the native reached the output folder.
 
 The load fails with a message about memory, or the process is killed
     ContextSize. Leave it null and a modern model asks for its full trained
@@ -3602,6 +4497,31 @@ revision M was loaded"
 An ONNX conversation re-reads its whole history every turn
     It is meant to. There is no prefix cache on that road and ClearCacheAsync
     has nothing to clear; the GGUF road is the one with the cache.
+
+A speech model's audio stops mid-sentence
+    SpeechResult.IsTruncated is true: the call reached MaxNewTokens, or the
+    context or cache filled. Split the text at sentence boundaries and
+    synthesize the pieces one at a time; see LONG TEXT under GENERATING
+    SPEECH.
+
+"...produced no audio... Seed N"
+    The model ended the speech before it had written one frame. It is a
+    property of that seed and that text: try another seed, check that the
+    text is ordinary prose in a language the model speaks, or (Qwen3-TTS)
+    raise MinNewTokens.
+
+Speech plays at the wrong pitch or speed
+    The audio was written or played at another sample rate than the model's.
+    VoxCPM2 writes 48,000 samples a second and the other two 24,000; use
+    SpeechResult.SampleRate, which SaveAsync and ToWave already do.
+
+A VoxCPM2 load runs out of memory
+    The bundle was exported at ModelManager's default precision, "fp32",
+    about 9.2 GB. Export it again with Precision "int8", about 3.3 GB.
+
+Qwen3-TTS: "...is a Qwen3-TTS CustomVoice checkpoint..."
+    CustomVoice speaks only its built-in speakers and is not run by this
+    driver. Use the VoiceDesign checkpoint and describe the voice.
 
 
 WORKING EXAMPLES ON GITHUB
@@ -3697,8 +4617,35 @@ Feature-to-test-file map:
     https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Drivers/MuseCoco/MuseCocoContinuationTests.cs
     https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Drivers/MuseCoco/MuseCocoIntegrityTests.cs
 
-  Both packages used together, which is the only place they meet
+  Speech: the contract and the seeded noise, and each driver's prompt,
+  settings and refusals, offline -- the VoxCPM2 driver whole, over a scripted
+  network and a stand-in decoder
+    https://github.com/ellisnet/CodeBrix.Ollama/tree/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Speech
+    https://github.com/ellisnet/CodeBrix.Ollama/tree/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Drivers/Maya1
+    https://github.com/ellisnet/CodeBrix.Ollama/tree/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Drivers/Qwen3Tts
+    https://github.com/ellisnet/CodeBrix.Ollama/tree/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Drivers/Snac
+    https://github.com/ellisnet/CodeBrix.Ollama/tree/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Drivers/VoxCpm2
+
+  Writing WAV files: both formats byte for byte, the rounding rule, the
+  refusals, the 4 GiB limit, and no partial file left behind
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Audio/WaveFileTests.cs
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Audio/WaveFileWriterTests.cs
+
+  Conv and ConvTranspose against a plain reference, and every refusal
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Onnx/OnnxConvKernelTests.cs
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Onnx/OnnxConvTransposeKernelTests.cs
+
+  The penalty window, RepeatLastN = -1 included
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelRunner.Tests/Engine/EngineSamplerChainTests.cs
+
+  Both packages used together, which is the only place they meet -- the
+  three speech models among them, pulled, converted or exported, and run
     https://github.com/ellisnet/CodeBrix.Ollama/tree/main/tests/CodeBrix.Ollama.EndToEnd.Tests
+
+  A complete console application that sets up and runs the three speech
+  models from a settings file, and its walkthrough
+    https://github.com/ellisnet/CodeBrix.Ollama/tree/main/samples/SpeechModelTester
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/samples/SpeechModelTester/README.txt
 
 
 QUICK REFERENCE CARD
@@ -3710,7 +4657,10 @@ TARGET      .NET 10 or later   DEPENDENCIES  none   LICENSE  MIT
 NULLABLE    off in the library -- read the per-member notes
 NATIVE      codebrix_llama, shipped for win-x64, win-arm64, osx-x64,
             osx-arm64, linux-x64, linux-arm64, linux-riscv64, found under
-            runtimes/<rid>/native/ beside the application
+            runtimes/<rid>/native/ beside the application. llama.cpp b12891
+            with libmtmd. IN THIS SOURCE TREE ONLY THE TWO macOS NATIVES ARE
+            AT b12891: Linux and Windows fail with NativeLibraryException
+            until rebuilt, and nothing may be published before then
 LOAD        await using IRunningModel model = await ModelRunner.LoadAsync(
                 new ModelRunnerOptions { ModelPath = path,
                                          ContextSize = 4096 });
@@ -3735,6 +4685,7 @@ OPTIONS     ModelPath, LoadMode (MemoryMap), ContextSize, GpuLayers, Threads,
             OllamaTemplate, JinjaTemplate, LoadProgress
 SAMPLING    Ollama's defaults: temperature 0.8, top-k 40, top-p 0.9,
             repeat penalty 1.1 over the last 64 generated tokens.
+            RepeatLastN -1 is the whole context (it used to disable).
             Temperature 0 is greedy; Seed null is random, fixed is repeatable.
             For comparisons keep model/settings/build/hardware fixed and clear
             native GGUF cache before each run. Seed 0xFFFFFFFF is rejected
@@ -3756,13 +4707,24 @@ HOW MANY    say nothing -> GGUF one per PHYSICAL core, ONNX one per
             HOW TO CONTROL IT
 ERRORS      ModelRunnerException: NativeLibraryException, ModelLoadException,
             InferenceException, ChatTemplateException, GrammarException.
-            NotSupportedException (the ONNX road's refusals) is a FRAMEWORK
+            NotSupportedException (the ONNX road's refusals, and VoxCPM2's
+            sampling settings) is a FRAMEWORK
             exception and is not under that base type
 ONNX        the other road, with nothing installed and no native library:
             OnnxModel (tensors in, tensors out), MidiGenerationModel (streamed
             MIDI events), OnnxCausalLmModel (text, as IRunningModel) and
             MuseCocoMusicModel / MuseCocoTextModel (MIDI from attributes).
             See RUNNING ONNX MODELS, which has a quick reference of its own
+SPEECH      ISpeechModel from Maya1SpeechModel, Qwen3TtsSpeechModel or
+            VoxCpm2SpeechModel .LoadFromFilesAsync(...);
+            SpeechResult r = await m.SynthesizeAsync(
+                new SpeechRequest(text) { VoiceDescription = "...",
+                                          Seed = 7 });
+            await r.SaveAsync("out.wav");   24 kHz (VoxCPM2 48 kHz) mono.
+            Whole audio per call, no streaming, no cloning. See GENERATING
+            SPEECH, which has a quick reference of its own
+WAV         WaveFile.Write / WriteAsync(stream or path, samples, rate,
+            channels, WaveSampleFormat.Pcm16 or .Float32)
 MANAGER     CodeBrix.Ollama.ModelManager is a separate package, with its own
             AGENT-README, that turns a model NAME into the file path this
             package loads. INSTALL BOTH AT THE SAME VERSION.

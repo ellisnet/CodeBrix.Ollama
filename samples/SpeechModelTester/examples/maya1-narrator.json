@@ -1,0 +1,13 @@
+// Maya1, live run (c): a second voice - a deep, calm, older male narrator - with another seed, the same
+// text as maya1-pcm16.json. Run from anywhere:
+//   SpeechModelTester samples/SpeechModelTester/examples/maya1-narrator.json
+{
+  "model": "maya1",
+  "text": "Hello! This is Maya speaking from the CodeBrix speech model tester. <laugh> I hope this sounds as good to you as it does to me.",
+  "voice": "A deep, calm male narrator in his sixties with an American accent, low pitch, a warm and slightly gravelly timbre, speaking slowly and deliberately, like an audiobook narrator.",
+  "allowDownload": true,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/maya1-narrator.wav",
+  "wavFormat": "pcm16",
+  "seed": 20261201
+}

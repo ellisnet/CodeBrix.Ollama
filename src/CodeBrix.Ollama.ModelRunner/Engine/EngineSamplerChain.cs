@@ -30,8 +30,16 @@ namespace CodeBrix.Ollama.ModelRunner; //was previously: ggml-org/llama.cpp comm
 /// penalty window from the prompt as well, so a repeat penalty here acts on a shorter history than the same
 /// numbers would give there.
 /// </para>
+/// <para>
+/// A <see cref="SamplingOptions.RepeatLastN"/> of -1 means the whole context, and it is turned into the
+/// context's length here: llama.cpp's <c>llama_sampler_init_penalties</c> clamps a negative window to nought,
+/// which DISABLES the sampler (<c>llama-sampler.cpp</c>, b12891), so passing -1 through would silently switch
+/// the penalty off. See <see cref="PenaltyWindow"/>. The token-level chain a speech driver needs - its own
+/// order, a penalty over the prompt as well and stop tokens held back for a minimum length - is built by
+/// <see cref="CreateForTokens"/>, in the other half of this class.
+/// </para>
 /// </remarks>
-internal sealed class EngineSamplerChain : IDisposable
+internal sealed partial class EngineSamplerChain : IDisposable
 {
     private const string GrammarRoot = "root";
     private const uint RandomSeed = 0xFFFFFFFFu;
@@ -56,10 +64,11 @@ internal sealed class EngineSamplerChain : IDisposable
     /// <param name="vocab">The model's vocabulary, which the grammar sampler needs.</param>
     /// <param name="sampling">The sampling parameters, or <see langword="null"/> for the defaults.</param>
     /// <param name="grammar">The GBNF grammar text, or <see langword="null"/> for an unconstrained chain.</param>
+    /// <param name="contextLength">The context's length, which a repeat window of -1 stands for.</param>
     /// <returns>The chain.</returns>
     /// <exception cref="GrammarException">The grammar text does not parse.</exception>
     /// <exception cref="InferenceException">The engine would not create the chain.</exception>
-    public static EngineSamplerChain Create(IntPtr vocab, SamplingOptions sampling, string grammar)
+    public static EngineSamplerChain Create(IntPtr vocab, SamplingOptions sampling, string grammar, int contextLength)
     {
         SamplingOptions options = sampling ?? new SamplingOptions();
 
@@ -73,15 +82,15 @@ internal sealed class EngineSamplerChain : IDisposable
 
         try
         {
-            bool penalising = options.RepeatLastN != 0
-                && (Math.Abs(options.RepeatPenalty - 1.0f) > float.Epsilon
-                    || Math.Abs(options.FrequencyPenalty) > float.Epsilon
-                    || Math.Abs(options.PresencePenalty) > float.Epsilon);
+            int window = PenaltyWindow(options.RepeatLastN, contextLength);
 
-            if (penalising)
+            if (Penalising(options, window))
             {
+                // The vocabulary size is the engine's own (llama.cpp b12891 sizes the penalty state with
+                // it), read from the same vocabulary the grammar sampler below is built over.
                 Add(raw, NativeMethods.llama_sampler_init_penalties(
-                    options.RepeatLastN,
+                    NativeMethods.llama_vocab_n_tokens(vocab),
+                    window,
                     options.RepeatPenalty,
                     options.FrequencyPenalty,
                     options.PresencePenalty));
@@ -122,6 +131,39 @@ internal sealed class EngineSamplerChain : IDisposable
             handle.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// The window the penalties sampler is given for a <see cref="SamplingOptions.RepeatLastN"/>: the value
+    /// itself when it is positive, the whole context for -1, and nought - no penalty - for nought or any
+    /// other negative value.
+    /// </summary>
+    /// <param name="repeatLastN">The window the caller asked for.</param>
+    /// <param name="contextLength">The context's length.</param>
+    /// <returns>The window, never negative.</returns>
+    /// <remarks>
+    /// The engine's own sampler API has no "whole context" value: <c>llama_sampler_init_penalties</c> clamps
+    /// its window with <c>std::max(penalty_last_n, 0)</c> and treats nought as disabled, so -1 has to be
+    /// replaced by a real length before it gets there. The context length is the right one: nothing older
+    /// than the context can be in it, so a window that long never drops a token a request could have seen.
+    /// </remarks>
+    internal static int PenaltyWindow(int repeatLastN, int contextLength)
+    {
+        if (repeatLastN > 0) return repeatLastN;
+        if (repeatLastN == -1) return Math.Max(0, contextLength);
+        return 0;
+    }
+
+    /// <summary>Whether a penalties sampler would change anything, for a window already resolved.</summary>
+    /// <param name="options">The sampling parameters.</param>
+    /// <param name="window">The resolved window, from <see cref="PenaltyWindow"/>.</param>
+    /// <returns>Whether to add one.</returns>
+    internal static bool Penalising(SamplingOptions options, int window)
+    {
+        return window > 0
+            && (Math.Abs(options.RepeatPenalty - 1.0f) > float.Epsilon
+                || Math.Abs(options.FrequencyPenalty) > float.Epsilon
+                || Math.Abs(options.PresencePenalty) > float.Epsilon);
     }
 
     /// <summary>Frees the chain and every sampler in it.</summary>

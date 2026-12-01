@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+
+    <!-- The command is `SpeechModelTester <path-to-settings.json>` -->
+    <AssemblyName>SpeechModelTester</AssemblyName>
+    <RootNamespace>SpeechModelTester</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The application references the two sample libraries and NEITHER CodeBrix.Ollama package directly:
+       obtaining and preparing a model is SpeechModelTester.ModelManagement's job, running it is
+       SpeechModelTester.ModelRunning's, and this project is the seam between the two. -->
+  <ItemGroup>
+    <ProjectReference Include="..\libs\SpeechModelTester.ModelManagement\SpeechModelTester.ModelManagement.csproj" />
+    <ProjectReference Include="..\libs\SpeechModelTester.ModelRunning\SpeechModelTester.ModelRunning.csproj" />
+  </ItemGroup>
+</Project>

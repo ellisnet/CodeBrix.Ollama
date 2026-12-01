@@ -43,15 +43,25 @@ It does five things, and they build on one another:
      checkpoint into an ordinary GGUF model a runner loads, and
      QuantizeGgufAsync stores a smaller copy of a GGUF model that a quantizer
      YOU supply writes - this library has none of its own. Exporting a
-     checkpoint to ONNX needs a CPython on the machine, because that work only
-     exists in Python; CONVERTING A CHECKPOINT TO GGUF AND REDUCING AN EXISTING
-     GRAPH TO FOUR- OR EIGHT-BIT WEIGHTS NEED NOTHING INSTALLED, because this
-     library does both itself. A reduced model is an approximation of the one
-     it came from.
+     checkpoint to ONNX through the general routes needs a CPython on the
+     machine, because that work only exists in Python; CONVERTING A
+     CHECKPOINT TO GGUF, EXPORTING THE TWO SPEECH CHECKPOINTS THIS LIBRARY
+     KNOWS BY NAME, AND REDUCING AN EXISTING GRAPH TO FOUR- OR EIGHT-BIT
+     WEIGHTS NEED NOTHING INSTALLED, because this library does all three
+     itself. A reduced model is an approximation of the one it came from.
   5. THE FILE FORMATS -- a Modelfile parser that accepts what Ollama's parser
      accepts, with the same messages and line numbers, and a GGUF header
      reader that returns every key-value and tensor descriptor without ever
      touching tensor data.
+
+TEXT-TO-SPEECH MODELS are set up the same way, from the publishers' ORIGINAL
+files and with nothing installed: Maya1 is converted to GGUF and the decoder of
+its SNAC audio codec is exported to ONNX (ExportRoute.SnacDecoder); Qwen3-TTS
+is converted to GGUF as a backbone and a projector stored as one model; and
+VoxCPM2 is exported to ONNX whole (ExportRoute.VoxCpm2). This library prepares
+the files and resolves their paths; generating speech from them is
+CodeBrix.Ollama.ModelRunner's work. EXAMPLE 8 in COMPLETE EXAMPLES is the whole
+of it for one model.
 
 Everything that touches the disk or the network is async and takes a
 CancellationToken last, with a default; name parsing, Modelfile parsing and the
@@ -62,10 +72,11 @@ The package has exactly ONE NuGet dependency, CodeBrix.Python, and it is INERT:
 nothing of it is loaded until a Python feature actually runs. Obtaining a model,
 listing, showing, resolving, materializing, importing a folder, parsing a
 Modelfile, reading GGUF metadata, passing a publisher's own ONNX graphs through,
-converting a checkpoint to GGUF, quantizing a stored GGUF model with a quantizer
-you supply and reducing an ONNX graph to four- or eight-bit weights are not
-Python features and never load it. Exporting a checkpoint to
-ONNX is. See PYTHON below, which says feature by feature which is which.
+converting a checkpoint to GGUF, exporting through the two managed speech
+routes (SnacDecoder and VoxCpm2), quantizing a stored GGUF model with a
+quantizer you supply and reducing an ONNX graph to four- or eight-bit weights
+are not Python features and never load it. Exporting a checkpoint to ONNX through any
+other route is. See PYTHON below, which says feature by feature which is which.
 
 Target framework: .NET 10 or later; no netstandard and no .NET Framework
 target. Source: https://github.com/ellisnet/CodeBrix.Ollama
@@ -203,12 +214,14 @@ and what it hands back:
     SHOWING AND LISTING             what a bundle reports about itself
     PYTHON                          which features need a CPython, which never
                                     do, and how one is found
-    EXPORTING TO ONNX               ExportToOnnxAsync, its four routes and what
-                                    each one needs
+    EXPORTING TO ONNX               ExportToOnnxAsync, its routes and what
+                                    each one needs - two of them, the speech
+                                    routes, need nothing
     REDUCING AN ONNX MODEL          ReduceOnnxAsync, its four modes and its two
                                     engines - one of which needs nothing
     CONVERTING TO GGUF              ConvertToGgufAsync: a checkpoint becomes a
-                                    GGUF model, with nothing installed at all
+                                    GGUF model, with nothing installed at all -
+                                    Qwen3-TTS as a backbone and a projector
     QUANTIZING A STORED GGUF MODEL  QuantizeGgufAsync and the quantizer you
                                     supply, with the complete consumer wiring
     THE ERROR MODEL                 every exception and when it is thrown
@@ -1461,22 +1474,27 @@ own:
     string Tool             what did the work: an export records
                             "onnxruntime-genai", "optimum", or "publisher" when
                             the files are the publisher's own and this library
-                            only registered them; a reduction records
-                            "onnxruntime" when ONNX Runtime's own tools ran and
+                            only registered them, and the two managed speech
+                            routes record "CodeBrix.Ollama.ModelManager",
+                            because this library did the work itself; a
+                            reduction records "onnxruntime" when ONNX
+                            Runtime's own tools ran and
                             "CodeBrix.Ollama.ModelManager" when the managed
                             engine did
     string ToolVersion      what that tool reports about itself - this
                             library's own assembly version for the managed
-                            engine - or null for a pass-through, which ran
-                            nothing
+                            engine and the managed export routes - or null for
+                            a pass-through, which ran nothing
     IReadOnlyDictionary<string, string> Settings
                             the options that work was given - an export records
                             the route, the precision and whether remote code
-                            was allowed; a reduction records the mode, the
-                            engine asked for and the engine used, whether the
-                            graph was prepared, the block-wise settings and the
-                            files that were reduced - or null when the bundle
-                            was not derived
+                            was allowed, and the two managed speech routes
+                            also the source's commit (and VoxCpm2 the format
+                            its linear weights were written in); a reduction
+                            records the mode, the engine asked for and the
+                            engine used, whether the graph was prepared, the
+                            block-wise settings and the files that were
+                            reduced - or null when the bundle was not derived
 
 The same values, and the timestamps beside them, are in the config layer under
 the names on ModelConfigKeys, which is a public class of string constants for
@@ -1567,11 +1585,11 @@ PYTHON
 ONE CORNER of this library needs CPython, and it is not the corner most
 consumers use. Obtaining a model, listing, showing, resolving, materializing,
 importing a folder, parsing a Modelfile, reading GGUF metadata, passing a
-publisher's own ONNX graphs through, converting a checkpoint to GGUF and
-reducing a graph with the managed
-engine are pure managed code that will never touch Python, on a machine that
-has none. EXPORTING A CHECKPOINT to ONNX, and preparing a graph for a
-quantizer, are the work that only exists in Python.
+publisher's own ONNX graphs through, converting a checkpoint to GGUF,
+exporting a SNAC decoder or VoxCPM2 through their managed routes and reducing a
+graph with the managed engine are pure managed code that will never touch
+Python, on a machine that has none. EXPORTING ANY OTHER CHECKPOINT to ONNX, and
+preparing a graph for a quantizer, are the work that only exists in Python.
 
 The package declares exactly ONE NuGet dependency, CodeBrix.Python, and it is
 INERT. Every type of it this library names lives in a single internal class, so
@@ -1602,6 +1620,12 @@ reaching for Python:
     Route = GenAiBuilder                transformers, onnx
   ExportToOnnxAsync                   CPython + optimum, onnx, torch,
     Route = Optimum                     transformers
+  ExportToOnnxAsync                   CPython + torch, numpy, onnx
+    Route = MuseCocoMusic or
+    MuseCocoText
+  ExportToOnnxAsync                   NOTHING - this library's own managed
+    Route = SnacDecoder or              exporters read the checkpoint
+    VoxCpm2                             themselves and start no interpreter
   ExportToOnnxAsync                   whatever the route it picks needs, and
     Route = Auto                        it picks PublisherOnnx - which needs
                                         nothing - for a source that already
@@ -1651,10 +1675,11 @@ What Python IS for in this library is the tooling that only exists in Python:
 exporting a model to ONNX, and preparing a graph for a quantizer.
 Each feature names the modules it imports and checks for them BEFORE it does
 anything, so a machine that cannot run one is told so in a second; finding that
-out in advance is what PythonSupport.Check is for. TWO THINGS THAT SOUND LIKE
+out in advance is what PythonSupport.Check is for. THREE THINGS THAT SOUND LIKE
 THEM ARE NOT: making an existing graph smaller - the weight-only modes, and
-dynamic quantization of a prepared graph - and converting a checkpoint to GGUF
-are this library's own managed code, and the second of those reads a PyTorch
+dynamic quantization of a prepared graph - converting a checkpoint to GGUF, and
+exporting the two speech checkpoints through the SnacDecoder and VoxCpm2 routes
+are this library's own managed code, and the last two read a PyTorch
 checkpoint without PyTorch.
 
 WHAT THIS PACKAGE DOES NOT DO ABOUT PYTHON: it does not ship, install or
@@ -1910,7 +1935,7 @@ turns a bundle into ONNX and stores the result as a DERIVED BUNDLE. The model
 must be a bundle: a GGUF model pulled from an Ollama-protocol registry has no
 publisher file tree and is refused with InvalidOperationException.
 
-THE SIX ROUTES, ExportOptions.Route:
+THE EIGHT ROUTES, ExportOptions.Route:
 
     Auto            the default. Reads the source and decides, by the rules
                     below
@@ -1939,6 +1964,20 @@ THE SIX ROUTES, ExportOptions.Route:
                     vocab.txt and tokenizer_config.json. It writes an FP32
                     graph with the sixty classifier heads, the attribute schema
                     and the WordPiece tokenizer data
+    SnacDecoder     this library's own MANAGED exporter for the DECODER of a
+                    SNAC neural audio codec - config.json and one checkpoint,
+                    model.safetensors or pytorch_model.bin, at the bundle root.
+                    It writes an FP32 graph from codes to a waveform, every
+                    weight inside it, and the snac_decoder.json that describes
+                    it. NO PYTHON IS NEEDED OR STARTED. Auto never chooses it:
+                    name it
+    VoxCpm2         this library's own MANAGED exporter for OpenBMB's VoxCPM2
+                    text-to-speech model - config.json, model.safetensors,
+                    audiovae.pth and the tokenizer files at the bundle root. It
+                    writes the seven graphs a runner drives, each with its
+                    weights in a side file, the voxcpm2.json that describes
+                    them, and copies of the tokenizer files. NO PYTHON IS
+                    NEEDED OR STARTED. Auto never chooses it: name it
 
 THE TWO MuseCoco ROUTES run a fixed export script that ships inside this
 library, not either tool above and not the publisher's own code: the checkpoint
@@ -1949,6 +1988,11 @@ an ArgumentException saying so - and ReduceOnnxAsync is the separate step that
 makes either graph eight- or four-bit, each one independently (see REDUCING AN
 ONNX MODEL). MUSECOCO-README.txt at the repository root is the whole workflow:
 the source files, the runtime bundle contract and consumer examples.
+
+THE TWO SPEECH ROUTES, SnacDecoder and VoxCpm2, are this library's own managed
+code from end to end, written for the publishers' original files of two
+text-to-speech models. THE TWO SPEECH ROUTES: SnacDecoder AND VoxCpm2, at the
+end of this section, is the whole of them.
 
 WHAT Auto DECIDES:
 
@@ -1962,15 +2006,18 @@ WHAT Auto DECIDES:
 
 Naming a route outright overrides all of it, which is how a model the automatic
 rules do not know is still exported: name GenAiBuilder and let the builder
-answer for itself.
+answer for itself. Auto never chooses MuseCocoMusic, SnacDecoder or VoxCpm2. A
+SNAC or VoxCPM2 checkpoint ships no .onnx file and names no architecture the
+builder writes, so left to Auto it would go to Optimum: name its route.
 
 WHAT RUNS WHAT THIS WRITES. An exported bundle is a set of files in the store
 like any other, and this library does nothing more with it. The separate
 CodeBrix.Ollama.ModelRunner package can RUN one: resolve the bundle, hand it
 the (file name -> path) pairs ResolveAsync gives you, and it loads the graph on
 a managed interpreter that needs nothing installed - no ONNX runtime, no Python
-and no native library. See its AGENT-README, RUNNING ONNX MODELS. The two
-packages never reference each other and must be installed at the SAME version.
+and no native library. See its AGENT-README, RUNNING ONNX MODELS - and, for what
+the two speech routes write, GENERATING SPEECH. The two packages never
+reference each other and must be installed at the SAME version.
 
 WHICH ROUTES NEED PYTHON, AND WHICH MODULES
 
@@ -1979,6 +2026,8 @@ WHICH ROUTES NEED PYTHON, AND WHICH MODULES
     Optimum         optimum, onnx, torch, transformers
     MuseCocoMusic   torch, numpy, onnx
     MuseCocoText    torch, numpy, onnx
+    SnacDecoder     none. Managed code; no interpreter is looked for
+    VoxCpm2         none. Managed code; no interpreter is looked for
 
 A Python route calls PythonSupport.Require BEFORE it lays anything out, so a
 machine without the modules says so in a second rather than after copying a
@@ -1998,12 +2047,14 @@ and a template name that is not 1 to 64 characters of ASCII letters, digits,
 '_', '.' and '-' - or is "." or ".." - is refused with PythonScriptException
 naming the file and the name. A file that is not readable JSON is refused the
 same way. A single-string chat_template names nothing and passes. The
-pass-through and the MuseCoco routes do not save a tokenizer and do not check.
+pass-through, the MuseCoco routes and the two speech routes do not save a
+tokenizer through transformers and do not check.
 
 ExportOptions
 
     ExportRoute Route        Auto (the default) | PublisherOnnx | GenAiBuilder
                              | Optimum | MuseCocoMusic | MuseCocoText
+                             | SnacDecoder | VoxCpm2
     string Precision         "fp32" (the default), "fp16", "bf16", "int8",
                              "int4" - whatever the tool accepts; it is passed
                              verbatim and the TOOL decides. Never null: an
@@ -2013,7 +2064,10 @@ ExportOptions
                              checkpoint's own precision; what was asked for is
                              still recorded in the provenance, so a bundle
                              never claims a precision that was not applied.
-                             THE TWO MuseCoco ROUTES ACCEPT "fp32" ONLY
+                             THE TWO MuseCoco ROUTES AND SnacDecoder ACCEPT
+                             "fp32" ONLY. VoxCpm2 ACCEPTS "int8" OR "fp32" -
+                             AND NEEDS "int8" PASSED to write a bundle that
+                             runs on a 16 GB machine (see THE VoxCpm2 ROUTE)
     string OutputName        null takes the source name with its tag replaced
                              by "onnx"
     bool Overwrite           false; a name already in the store fails the
@@ -2032,8 +2086,8 @@ ExportOptions.AllowRemoteCode = true is that instruction: it reaches the GenAI
 builder as hf_remote and Optimum as trust_remote_code, and it RUNS THE
 PUBLISHER'S OWN PYTHON in your process, with everything that implies. It is
 false by default. Set it only for a model whose files you have looked at, and
-never for one you did not choose yourself. The PublisherOnnx route ignores it,
-because it runs no Python at all.
+never for one you did not choose yourself. The PublisherOnnx, SnacDecoder and
+VoxCpm2 routes ignore it, because they run no Python at all.
 
 ALLOWING AN UNPATCHED TRANSFORMERS. GenAiBuilder and Optimum refuse a
 transformers older than 5.10, the release that fixes CVE-2026-9856. The
@@ -2045,9 +2099,10 @@ that release carries - in your process. It is false by default. What it does
 not change: the chat template names are still checked in .NET first (which
 closes CVE-2026-9856 itself, whatever transformers is installed), the torch and
 onnx floors still refuse, and PythonSupport.Check still reports transformers
-as below its floor. On transformers 5.10 or later it does nothing; the MuseCoco
-and PublisherOnnx routes ignore it. Set it only when the route cannot run
-otherwise, and stop setting it once the environment can be upgraded.
+as below its floor. On transformers 5.10 or later it does nothing; the
+MuseCoco, PublisherOnnx, SnacDecoder and VoxCpm2 routes ignore it. Set it only
+when the route cannot run otherwise, and stop setting it once the environment
+can be upgraded.
 
 THE PROGRESS STREAM, IN ORDER
 
@@ -2055,7 +2110,11 @@ THE PROGRESS STREAM, IN ORDER
                              folder for the tool to read (Python routes only)
     "exporting"              the tool is running. It prints its own progress to
                              standard output, which is the tool's habit, not
-                             this library's
+                             this library's. For SnacDecoder and VoxCpm2 it is
+                             this library's own exporter, which prints nothing
+    "exporting <file>"       VoxCpm2 only: once for each of the seven graphs as
+                             it is started, then once for each tokenizer file
+                             as it is copied
     "collecting"             what the tool wrote is being taken into the store
     "writing manifest"       the derived bundle's manifest
     "success"                the last report
@@ -2065,7 +2124,9 @@ however the export ends, and holds a whole copy of the source plus whatever the
 tool writes. ON A MACHINE WHOSE TEMPORARY DIRECTORY IS IN MEMORY - which is
 most Linux desktops - POINT TMPDIR AT A REAL FILE SYSTEM before exporting a
 checkpoint of any size. The pass-through route writes no temporary folder at
-all.
+all. SnacDecoder and VoxCpm2 copy nothing of the source into it - they read
+the checkpoints where they lie in the store - but they write their output
+there before it is stored, and VoxCpm2's output is gigabytes.
 
     // A publisher who ships ONNX: instant, and no Python anywhere.
     ExportResult passed = await store.ExportToOnnxAsync(
@@ -2095,13 +2156,263 @@ all.
 
 WHAT CAN GO WRONG: ModelNotFoundException (no such model),
 InvalidOperationException (not a bundle, or PublisherOnnx named for a bundle
-with no .onnx in it), ArgumentException (a MuseCoco route asked for a
-precision other than "fp32"), PythonNotAvailableException,
-PythonModuleNotInstalledException and PythonModuleTooOldException (a Python
-route on a machine that cannot run it), PythonScriptException (the tool
-refused the model or failed - its own message is in PythonMessage - or a
-chat template name was refused before the tool ran), and ModelManagerException
-(the output name is taken and Overwrite is not set, or the tool wrote nothing).
+with no .onnx in it), ArgumentException (a MuseCoco route or SnacDecoder asked
+for a precision other than "fp32", or VoxCpm2 for one other than "int8" or
+"fp32"), PythonNotAvailableException, PythonModuleNotInstalledException and
+PythonModuleTooOldException (a Python route on a machine that cannot run it),
+PythonScriptException (the tool refused the model or failed - its own message
+is in PythonMessage - or a chat template name was refused before the tool
+ran), NotSupportedException, CheckpointFormatException and
+PickleRefusedException (from the two speech routes only - see below), and
+ModelManagerException (the output name is taken and Overwrite is not set, or
+the tool wrote nothing).
+
+THE TWO SPEECH ROUTES: SnacDecoder AND VoxCpm2
+----------------------------------------------
+These two routes exist to set up two of the three text-to-speech models
+CodeBrix.Ollama.ModelRunner runs (see its AGENT-README, GENERATING SPEECH):
+Maya1 speaks through a SNAC decoder, and VoxCPM2 is ONNX throughout. The third,
+Qwen3-TTS, is a GGUF conversion - see QWEN3-TTS: TWO FILES, ONE MODEL under
+CONVERTING TO GGUF. What the two routes have in common:
+
+  - NOTHING IS INSTALLED, STARTED OR RUN. No interpreter is looked for, no
+    module is checked, and no file of the publisher's code is executed or
+    copied. The checkpoints are read STRAIGHT OUT OF THE STORE'S BLOBS by the
+    same restricted readers ConvertToGgufAsync uses (READING A PICKLE SAFELY,
+    under CONVERTING TO GGUF), so nothing of the source is laid out first.
+  - EVERY TENSOR IS ACCOUNTED FOR. Each tensor of a checkpoint is read, or
+    skipped on purpose by name, or refused: one that is missing, unrecognised,
+    of another shape or of a type the route does not read is a
+    CheckpointFormatException naming it, and a checkpoint of another model is
+    refused before any graph is written.
+  - WHAT CAN REFUSE THE SOURCE WITHOUT READING ITS WEIGHTS IS CHECKED FIRST -
+    the precision, then config.json, then the files the route reads - so a
+    model the route was never going to export says so at once.
+  - AUTO NEVER CHOOSES EITHER; name the route. AllowRemoteCode and
+    AllowUnpatchedTransformers are ignored by both.
+  - PROVENANCE. Tool is "CodeBrix.Ollama.ModelManager" and ToolVersion this
+    library's own assembly version. Settings record route, requestedRoute,
+    precision, allowRemoteCode, executionProvider (empty) and sourceRevision
+    (the commit the source bundle was pulled at, empty when it records none),
+    and VoxCpm2 adds linearWeights ("MatMulNBits-8bit-block32-symmetric" or
+    "float32"). The source's licence record is carried over unchanged, as for
+    every export.
+
+THE SnacDecoder ROUTE
+
+    reads       config.json and ONE checkpoint at the bundle root:
+                model.safetensors when there is one, else pytorch_model.bin
+                (the zip pickle the publisher ships). A shard set is not
+                read, and a bundle with neither file is a
+                CheckpointFormatException
+    config.json read the way the publisher's SNAC.from_config reads it: every
+                key is a constructor argument, and one the file leaves out
+                takes the constructor's default. A key the constructor does
+                not take, a key given twice or a value of the wrong kind is a
+                CheckpointFormatException
+    precision   "fp32" only. Anything else is an ArgumentException before
+                anything is read
+    writes      snac_decoder.onnx - opset 17, IR 8, the DECODER ALONE (codes
+                to waveform) with every weight inside the one file, about
+                52.6 MB for hubertsiuzdak/snac_24khz - and snac_decoder.json
+    refuses     a decoder with a LOCAL ATTENTION layer, which the route does
+                not build: attn_window_size must be stated as null, and
+                anything else is a NotSupportedException. The 24 kHz model
+                states null; the publisher's 32 kHz and 44 kHz models set it,
+                and a config.json that leaves the key out takes the
+                constructor's default of 32 and is refused the same way
+    weights     weight normalization is folded in at export, under either
+                naming PyTorch writes it with (weight_g and weight_v, or
+                parametrizations.weight.original0 and original1), and the
+                Snake activations' reciprocals are precomputed. snac_24khz
+                holds 269 tensors: 142 are read, and 127 - the encoder's and
+                each quantizer's in_proj - are skipped by name
+
+The ENCODER, which turns audio into codes, is not exported: a text-to-speech
+model writes codes and only needs to hear them.
+
+THE GRAPH, for snac_24khz. Every length is a multiple of T0, the length of the
+coarsest codes, and the graph's symbolic dimensions are spelled that way:
+
+    codes_0               int64   [1, T0]           each code 0..4095
+    codes_1               int64   [1, 2*T0]
+    codes_2               int64   [1, 4*T0]
+    noise_0 .. noise_3    float   [1, 1, 32*T0], [1, 1, 256*T0],
+                                  [1, 1, 1024*T0] and [1, 1, 2048*T0]
+    audio (the output)    float   [1, 1, 2048*T0]   24 kHz, mono
+
+THE NOISE IS AN INPUT. The publisher's decoder draws standard normal noise
+inside itself on every call; this graph takes one standard normal draw per
+element in each noise input instead, so the caller owns the random numbers and
+a seeded run repeats exactly. The operators are Add, Conv, ConvTranspose,
+Expand, Gather, Mul, Reshape, Sin, Tanh, Transpose and Unsqueeze. There is NO
+MatMul in it, and MatMul weights are all ReduceOnnxAsync makes smaller, so a
+reduction has nothing in this graph to shrink.
+
+snac_decoder.json, format "codebrix.snac-decoder.v1", is what a runner reads
+instead of opening the graph. The keys are spelled as SNAC's own config.json
+spells them:
+
+    format, kind ("snac-decoder"), graph, opset
+    sampling_rate, hop_length, latent_dim, codebook_size, codebook_dim,
+    vq_strides, decoder_dim, decoder_rates, noise, depthwise
+                          the model's constants
+    length_symbol, latent_per_t0
+                          "T0", and the latent length per T0 (4 for
+                          snac_24khz)
+    inputs[], outputs[]   name, type, dims and length_per_t0 of each; a codes
+                          input adds quantizer, stride, minimum (0) and
+                          maximum (codebook_size - 1), a noise input
+                          length_per_n, block and distribution
+                          ("standard_normal")
+    noise_length_per_n    each noise input's length per latent frame -
+                          [8, 64, 256, 512] for snac_24khz
+    source                model, repository, revision, checkpoint,
+                          weight_norm, tensors_read, tensors_skipped
+    reference             the code repository the layout was checked against
+                          (https://github.com/hubertsiuzdak/snac) and its
+                          commit
+
+The file is deterministic: the same model and the same source always write the
+same bytes.
+
+THE VoxCpm2 ROUTE
+
+    reads       config.json, model.safetensors (bfloat16), audiovae.pth (a
+                zip pickle whose state dictionary is under "state_dict"),
+                tokenizer.json, tokenizer_config.json and
+                special_tokens_map.json, all at the bundle root. A missing
+                file is a CheckpointFormatException naming it, and
+                config.json must say "architecture": "voxcpm2".
+                tokenization_voxcpm2.py is NEITHER READ NOR COPIED, and
+                config.json is not copied either
+    precision   "int8" or "fp32". Anything else is an ArgumentException
+                before anything is read. PASS "int8" - see below
+    writes      seven graphs, each with its weights in a side file named
+                after it (<graph>.onnx.data), voxcpm2.json, and unchanged
+                copies of tokenizer.json, tokenizer_config.json and
+                special_tokens_map.json
+    refuses     with NotSupportedException, a configuration that asks for
+                what the route does not build: lm_config.use_mup set (or
+                left at its default of true), no_rope on the text-semantic
+                model, a rotary scaling other than LongRoPE ("longrope"),
+                dit_mean_mode, an audio VAE with use_noise_block,
+                cond_out_layer or a conditioning type other than scale_bias
+                (or scale_bias_init), or a feat_dim that differs from the
+                audio VAE's latent_dim
+
+THE SEVEN GRAPHS, with their sizes at "int8" for openbmb/VoxCPM2 (graph and
+side file together):
+
+    voxcpm2_text_embedding.onnx     the text embedding: input_ids ->
+                                    inputs_embeds                  602 MB
+    voxcpm2_base_lm.onnx            the text-semantic language model
+                                    (MiniCPM-4, 28 layers) and the scalar
+                                    quantizer, with its cache    1,499 MB
+    voxcpm2_residual_lm.onnx        the residual acoustic language model,
+                                    with its cache                 458 MB
+    voxcpm2_local_encoder.onnx      the local encoder: audio_features ->
+                                    audio_embeds                   242 MB
+    voxcpm2_local_dit.onnx          the local diffusion transformer, the
+                                    velocity estimator             243 MB
+    voxcpm2_heads.onnx              the step heads: dit_mu and
+                                    stop_logits                     34 MB
+    voxcpm2_audio_vae_decoder.onnx  the audio VAE's decoder: latents ->
+                                    48 kHz audio                   183 MB
+
+The audio VAE's ENCODER, which only voice cloning needs, is not exported, so a
+bundle this route writes cannot clone a voice. THE TWO LANGUAGE MODELS CARRY
+THEIR CACHE AS INPUTS AND OUTPUTS: past_key_values.{layer}.key and .value in,
+present.{layer}.key and .value out, float32 [1, kv_heads, positions, head_dim]
+- [1, 2, positions, 128] for the published model - and a prefill is the same
+graph with a past of length nought.
+
+PRECISION, AND WHY "int8" MUST BE PASSED.
+
+    "int8"   the linear layers of the four transformer stacks - the packed
+             query, key and value projection, the output projection and the
+             gate, up and down projections of base_lm, residual_lm, the local
+             encoder and the local DiT - as 8-bit block-quantized
+             com.microsoft MatMulNBits weights: block 32, symmetric, no
+             stored zero point (128 is implied), each block's scale its
+             largest magnitude over 127, rounded half to even. Every other
+             weight is single precision. ABOUT 3.3 GB IN ALL
+    "fp32"   every weight in single precision. ABOUT 9.2 GB, which does NOT
+             run on a 16 GB machine
+
+ExportOptions.Precision DEFAULTS TO "fp32" FOR EVERY ROUTE, THIS ONE INCLUDED,
+so an export that leaves it alone writes the 9.2 GB bundle. Set Precision =
+"int8". That quantization is the route's own, done as it writes; it is not a
+ReduceOnnxAsync step.
+
+THE GRAPHS ARE WRITTEN FOR CodeBrix.Ollama.ModelRunner. Attention in all four
+stacks is the com.microsoft GroupQueryAttention operator, and the local encoder
+and the local diffusion transformer, which attend in both directions, use it
+with causal = 0 - an attribute ModelRunner's managed interpreter implements and
+stock ONNX Runtime does not. ModelRunner's VoxCpm2SpeechModel loads the whole
+bundle, and its OnnxModel.LoadFromFilesAsync(files, graphName) loads one graph
+of it.
+
+voxcpm2.json, format "codebrix.voxcpm2.v1", describes every graph, constant
+and step of the generation loop, so a runner needs nothing of the publisher's:
+
+    format, kind ("voxcpm2"), opset (17), contrib_opset (1), precision
+    linear_weights      what "int8" or "fp32" wrote: operator, domain, bits,
+                        and for int8 block_size, symmetric, zero_point,
+                        scale and rounding; applies_to names the layers
+    model               the architecture's constants: vocabulary and hidden
+                        sizes, patch size, feature width, the scalar
+                        quantizer, max_length, the audio-start, bos and eos
+                        ids, each stack's sizes (stacks) and the rotary
+                        settings (rope)
+    graphs[]            role, file, data (its side file), file_bytes,
+                        data_bytes, the operators it uses, and every input
+                        and output with its type and dims
+    kv_cache            the cache tensors' names, layout, type and
+                        max_positions, and how a prefill and a step feed them
+    generation          the publisher's defaults for the loop -
+                        inference_timesteps 10, cfg_value 2.0, min_len 2,
+                        max_len 4096, the retry rule, the noise and the time
+                        convention
+    audio               sample_rate (48000 for the published model),
+                        samples per latent frame and per patch,
+                        latent_rate_hz, left_context_frames and the rest a
+                        decoder needs
+    tokenizer           the files, the model, how text is prepared, the CJK
+                        split and the token appended after the text
+    source              model, repository, revision, each checkpoint's name,
+                        type and tensor counts
+    reference           https://github.com/OpenBMB/VoxCPM and the commit the
+                        layout was checked against
+
+WHAT IT COSTS. On an M2 Pro the published checkpoint exports in about 15
+seconds with a peak of about 0.96 GB: tensors are read one at a time and
+written as they are read.
+
+    // The SNAC decoder Maya1 speaks through: FP32, the only precision.
+    const string snac = "hf.co/hubertsiuzdak/snac_24khz:" +
+        "d73ad176a12188fcf4f360ba3bf2c2fbbe8f58ec";
+    ExportResult decoder = await store.ExportToOnnxAsync(snac,
+        new ExportOptions { Route = ExportRoute.SnacDecoder });
+    // decoder.Files: snac_decoder.onnx, snac_decoder.json
+
+    // VoxCPM2, whole: name the route AND pass "int8".
+    const string voxcpm = "hf.co/openbmb/VoxCPM2:" +
+        "7936080b41163874f38610f46f438e2c0757f9fd";
+    ExportResult bundle = await store.ExportToOnnxAsync(voxcpm,
+        new ExportOptions { Route = ExportRoute.VoxCpm2, Precision = "int8" },
+        new Progress<PullProgress>(p => Console.WriteLine(p.Status)));
+
+WHAT CAN GO WRONG on these two routes, beyond what any export raises:
+ArgumentException (the precision), NotSupportedException (a SNAC decoder with
+local attention; a VoxCPM2 configuration that asks for something the route
+does not build), CheckpointFormatException (no config.json, or one that is not
+a SNAC configuration or does not say "architecture": "voxcpm2"; a file the
+route reads is missing; a tensor is missing, unrecognised, of another shape or
+of a type the route does not read - for SnacDecoder, anything but single
+precision), PickleRefusedException (pytorch_model.bin or audiovae.pth asks for
+something the restricted reader refuses; Construct names it), and
+ModelManagerException (the output name is taken and Overwrite is not set).
 
 
 REDUCING AN ONNX MODEL
@@ -2444,7 +2755,9 @@ model pulled from a registry, and whose file an in-process GGUF runner loads
 through ResolveAsync().ModelPath. The source must be a bundle holding the files
 a publisher ships for a checkpoint; a model that is already GGUF, a bundle whose
 graphs are ONNX, and a model with no publisher file tree at all are each refused
-by name.
+by name. A Qwen3-TTS checkpoint is the one that becomes TWO files stored as one
+model, ResolveAsync().ProjectorPaths holding the second - see QWEN3-TTS: TWO
+FILES, ONE MODEL below.
 
 NOTHING HAS TO BE INSTALLED, AND NO PYTHON IS STARTED. This is the plain form of
 it, and it is worth saying twice because the source is a PyTorch checkpoint: the
@@ -2460,19 +2773,32 @@ WHAT IT CONVERTS, AND WHAT IT REFUSES
 
     architecture      the LLAMA FAMILY, which is what the great majority of
                       published decoder-only checkpoints declare in
-                      config.json - whatever the model is called. Anything else
-                      is a NotSupportedException quoting what config.json said
-                      (architectures[0], or model_type when there is no
-                      architectures entry)
-    tokenizers        GPT-2 BYTE-LEVEL BPE (vocab.json + merges.txt) and
-                      SENTENCEPIECE BPE (tokenizer.model). Which road is taken
-                      is decided by the files, not by the configuration: a
-                      tokenizer.model makes it the SentencePiece one whatever
-                      sits beside it. A checkpoint whose only tokenizer is a
-                      tokenizer.json, and one that ships a tekken.json, are
-                      refused with a NotSupportedException naming that file -
-                      reading either needs the publisher's own tokenizer
-                      library, which a conversion never runs
+                      config.json - whatever the model is called - and
+                      QWEN3-TTS (Qwen3TTSForConditionalGeneration), which is
+                      written as two files (see QWEN3-TTS: TWO FILES, ONE
+                      MODEL). Anything else is a NotSupportedException quoting
+                      what config.json said (architectures[0], or model_type
+                      when there is no architectures entry) and ending "This
+                      version converts the llama family and Qwen3-TTS
+                      (Qwen3TTSForConditionalGeneration)."
+    tokenizers        THREE ROADS, decided by the files and not by the
+                      configuration, in this order:
+                        1. SENTENCEPIECE BPE (tokenizer.model). A
+                           tokenizer.model makes it this road whatever sits
+                           beside it, a tokenizer.json included
+                        2. a BYTE-LEVEL BPE tokenizer.json - the GPT-2 and
+                           Llama 3 family, and the only tokenizer file many
+                           checkpoints published since 2024 ship. It is read
+                           in place of vocab.json + merges.txt when those sit
+                           beside it, as the engine's own converter reads it
+                        3. GPT-2 BYTE-LEVEL BPE (vocab.json + merges.txt)
+                      Refused with a NotSupportedException naming the file: a
+                      tokenizer.json with no tokenizer.model beside it that
+                      holds a BYTE-FALLBACK BPE (a SentencePiece tokenizer
+                      saved by the tokenizers library, which only the
+                      publisher's tokenizer library reads) or anything but a
+                      byte-level BPE, and a tekken.json with no
+                      tokenizer.json. See THE tokenizer.json ROAD below
     containers        SAFETENSORS and PYTORCH ZIP PICKLES, each of them single
                       or SHARDED across several files with an index beside
                       them - model.safetensors.index.json, or
@@ -2480,12 +2806,21 @@ WHAT IT CONVERTS, AND WHAT IT REFUSES
                       files disagree is refused, naming both
     output type       F32, F16 or BF16. The default keeps what the checkpoint
                       already is
-    rotary scaling    NOT converted. A config.json that asks for scaled rotary
-                      embedding (a rope_type of any kind) is refused with a
-                      NotSupportedException naming it, because such a model
-                      needs keys - and in one case a tensor - that this version
-                      does not write, and a file that quietly lacked them would
-                      load and be wrong
+    rotary scaling    UNSCALED, or LLAMA 3 ("rope_type": "llama3"), which the
+                      engine's converter writes as no key at all and instead
+                      as a TENSOR the checkpoint does not hold:
+                      rope_freqs.weight, F32, one factor per rotary frequency
+                      (half a head wide), first in the file, computed as that
+                      converter computes it. EVERY OTHER rope_type is refused
+                      with a NotSupportedException naming it - "The
+                      checkpoint's config.json asks for the rope scaling
+                      "<type>". This version converts models whose rotary
+                      embedding is unscaled or uses llama3 scaling." - because
+                      such a model needs keys this version does not write, and
+                      a file that quietly lacked them would load and be wrong.
+                      THAT INCLUDES "default", the name some newer
+                      configurations give an UNSCALED rotary embedding: it is
+                      refused like the rest today
 
 THE SIZE OF THE FILE IS NOT THE SIZE OF THE MEMORY. Tensors are read one at a
 time and written as they are read, so converting a checkpoint of several
@@ -2504,6 +2839,66 @@ PickleRefusedException, whose Construct property holds the opcode or the fully
 qualified name that was refused, so a refusal reads without a debugger. A
 malformed container of either kind is a CheckpointFormatException.
 
+ONE SHAPE OF BUILD IS ACCEPTED, and nothing else of it. A file written with
+torch.save(model.state_dict()) - SNAC's pytorch_model.bin is one - carries a
+_metadata attribute on its state dictionary (the version of each submodule),
+which the pickle sets with the BUILD opcode. The reader accepts BUILD only when
+its target is that dictionary and its state holds nothing but _metadata, and
+then DROPS it, never applying it: nothing in this library reads a module
+version. BUILD on anything else, or with any other attribute, is still a
+PickleRefusedException whose Construct is "BUILD". Such files used to be
+refused outright; they now convert. The SnacDecoder and VoxCpm2 export routes
+read their pickles with this same reader.
+
+THE tokenizer.json ROAD reads the file ITSELF; the engine's converter instead
+loads it with the publisher's tokenizer library, which a conversion never runs.
+What it reads:
+
+  - THE VOCABULARY is the model's own plus the added tokens, padded up to
+    config.json's vocab_size with [PAD<n>] placeholders of type unused, exactly
+    as on the vocab.json road. An added token marked special, or one that
+    merely looks special, is a CONTROL token, any other added token is
+    USER-DEFINED, and everything else is NORMAL.
+  - THE MERGES, in either form the file writes them - "a b" or ["a", "b"]. A
+    table that mixes the two is a CheckpointFormatException.
+  - THE PRE-TOKENIZER is the one thing NOT read the engine's way, because the
+    engine's way needs the publisher's tokenizer to run: its converter encodes a
+    fixed test string, hashes the result and looks the hash up in a table of
+    known models. This road names the pre-tokenizer from what the file
+    DECLARES instead, and only where the declaration's behaviour in the engine
+    is certain: the Llama 3 splitting expression with ignore_merges set is
+    written as "llama-bpe", and plain GPT-2 byte-level splitting as "gpt-2".
+    Any other declaration - another expression, the Llama 3 expression without
+    ignore_merges, no pre-tokenizer at all, or ANY normalizer - is a
+    NotSupportedException quoting the expression or the declaration.
+  - ONE RULE IS STRICTER THAN THE ENGINE'S. An added token the file lists under
+    an identifier the tokenizer library would NOT give it is a
+    CheckpointFormatException: the library ignores the stated identifier, so
+    which row of the embedding matrix the token was trained on cannot be read
+    from the files, and this road refuses rather than guesses.
+  - The SPECIAL-TOKEN IDENTIFIERS come from the file's added tokens first and
+    config.json after them. ConvertOptions.AddedSpecialTokens is accepted here,
+    as on the vocab.json road.
+
+Maya1, a Llama 3 architecture model whose only tokenizer file is a
+tokenizer.json and whose config.json asks for llama3 rotary scaling, is the
+checkpoint this road and the llama3 rule were written for.
+
+TWO CHANGES ON THE vocab.json + merges.txt ROAD, both made for Qwen3-TTS and
+both reaching any Qwen2-family checkpoint that ships this file set:
+
+  - THE PRE-TOKENIZER is "qwen2" when tokenizer_config.json's tokenizer_class is
+    Qwen2Tokenizer or Qwen2TokenizerFast - that class splits digits one at a
+    time - and "gpt-2", as before, for every other class and for none. The
+    engine decides by the same hash as above; this decides by the class the
+    files name.
+  - ADDED TOKENS THAT ONLY tokenizer_config.json LISTS, under identifiers
+    vocab.json does not hold, are now written under those identifiers. They
+    used to be written as [PAD<n>] placeholders, which lost every special token
+    of a checkpoint that keeps them only there - a Qwen checkpoint, for one. A
+    checkpoint whose added tokens are also in vocab.json converts byte for byte
+    as it always did.
+
 ConvertOptions
 
     GgufOutputType OutputType    Auto (the default) | F32 | F16 | BF16. Auto
@@ -2517,12 +2912,15 @@ ConvertOptions
                                  normalization weight - are always written as
                                  32-bit floats
     CheckpointArchitecture
-        Architecture             Auto (the default) | Llama. Auto reads
-                                 config.json; naming Llama outright reads a
-                                 checkpoint whose configuration this version
+        Architecture             Auto (the default) | Llama | Qwen3Tts. Auto
+                                 reads config.json; naming Llama outright reads
+                                 a checkpoint whose configuration this version
                                  does not recognise as the family anyway, which
                                  is how a model the automatic rule does not
-                                 know is still converted
+                                 know is still converted. Qwen3Tts is what Auto
+                                 picks for a Qwen3TTSForConditionalGeneration
+                                 checkpoint; naming it for any other is a
+                                 NotSupportedException
     string OutputName            null takes the source name with the tag below
     bool Overwrite               false; a name already in the store fails the
                                  conversion and names this option
@@ -2538,10 +2936,13 @@ ConvertOptions
 
 ConvertResult   string Name (ready to show, resolve or delete);
     CheckpointArchitecture Architecture (how the checkpoint was read);
-    int TensorCount; long OutputBytes; long SourceBytes;
-    GgufOutputType TypeWritten (the type that was WRITTEN, so never Auto);
-    string Tool ("CodeBrix.Ollama.ModelManager"); string ToolVersion (this
-    library's own assembly version).
+    int TensorCount; long OutputBytes (both the backbone's, for a model
+    written as two files); long SourceBytes (every weights file the conversion
+    opened); int ProjectorTensorCount; long ProjectorBytes (the projector
+    file's, or 0 when no projector was written - every conversion but
+    Qwen3-TTS); GgufOutputType TypeWritten (the type that was WRITTEN, so never
+    Auto); string Tool ("CodeBrix.Ollama.ModelManager"); string ToolVersion
+    (this library's own assembly version).
 
 WHEN A CALLER NEEDS AddedSpecialTokens, and when it does nothing. A GGUF file
 records, for every token, whether it is an ordinary token or a control token,
@@ -2560,8 +2961,11 @@ the rule itself is untouched.
     };
 
 It changes the token TYPES and nothing else. The IDENTIFIERS of the special
-tokens come from config.json either way, so a model ends generation on the token
-its configuration names whether or not anything is supplied. Two rules about it:
+tokens are read exactly as they are without it - from config.json, and for a
+tokenizer.json checkpoint from that file's added tokens first - so a model ends
+generation on the token its files name whether or not anything is supplied. It
+is taken by both byte-level roads, tokenizer.json and vocab.json. Two rules
+about it:
 
   - EVERY ENTRY MUST BE A TOKEN THE VOCABULARY HOLDS. One that is not fails the
     conversion with an ArgumentException naming it (an empty entry names its
@@ -2592,6 +2996,8 @@ as one:
 
     ResolvedModel resolved = await store.ResolveAsync(result.Name);
     resolved.ModelPath        // the GGUF file, for any in-process runner
+    resolved.ProjectorPaths   // empty - except for Qwen3-TTS, whose
+                              // projector is [0]
     resolved.Parameters.Stop  // the end-of-sequence token, when the files
                               // named one; Parameters is null when they did not
     resolved.Template         // null - see below
@@ -2619,7 +3025,8 @@ Modelfile TEMPLATE layer is the other dialect altogether, the one only a
 Modelfile ever carries, so copying the one into the other would hand you a
 template the renderer that layer selects cannot render. A stop PARAMETER is
 written when tokenizer_config.json names an end-of-sequence token, and only
-then.
+then - and never for Qwen3-TTS, whose backbone stops on the codec's
+end-of-speech token, which the GGUF file itself names as its end of sequence.
 
 THE PROGRESS STREAM, IN ORDER
 
@@ -2628,6 +3035,7 @@ THE PROGRESS STREAM, IN ORDER
                              file system allows it
     "reading checkpoint"     the configuration and the weights are opened
     "writing gguf"           the file is being written
+    "writing projector gguf" Qwen3-TTS only: the second file, the projector
     "creating model"         the file is being taken into the store as a model
     "success"                the last report
 
@@ -2674,15 +3082,90 @@ gigabytes.
 WHAT CAN GO WRONG: ModelNotFoundException (no such model),
 InvalidOperationException (the model has no publisher file tree, or it holds a
 GGUF file or an exported ONNX graph rather than a checkpoint),
-NotSupportedException (the architecture, the tokenizer or the rotary scaling is
-one this version does not convert - the message quotes what the checkpoint's own
-files said), CheckpointFormatException (no config.json, or a container that is
-malformed), PickleRefusedException (a pickle construct the restricted reader
-will not interpret; Construct names it), ArgumentException
-(AddedSpecialTokens names a token the vocabulary does not hold, or was supplied
-for a SentencePiece checkpoint), and ModelManagerException (the output name is
-taken and Overwrite is not set). No Python exception is on that list, because no
-Python runs.
+NotSupportedException (the architecture, the tokenizer, the pre-tokenizer a
+tokenizer.json declares or the rotary scaling is one this version does not
+convert - the message quotes what the checkpoint's own files said - or
+Architecture = Qwen3Tts was named for a checkpoint that is not Qwen3-TTS),
+CheckpointFormatException (no config.json, a container that is malformed, a
+tokenizer.json that mixes its two forms of merge or lists an added token under
+an identifier the tokenizer library would not give it, or a Qwen3-TTS
+checkpoint missing a tensor or a value its configuration implies),
+PickleRefusedException (a pickle construct the restricted reader will not
+interpret; Construct names it), ArgumentException (AddedSpecialTokens names a
+token the vocabulary does not hold, or was supplied for a SentencePiece
+checkpoint), and ModelManagerException (the output name is taken and Overwrite
+is not set). No Python exception is on that list, because no Python runs.
+
+QWEN3-TTS: TWO FILES, ONE MODEL
+-------------------------------
+A checkpoint whose config.json names Qwen3TTSForConditionalGeneration - any
+variant, Base, VoiceDesign or CustomVoice - is converted, when Architecture is
+Auto or Qwen3Tts, into the TWO files the inference engine's Qwen3-TTS support
+loads, and they are stored as ONE model:
+
+    model layer       the BACKBONE, architecture "qwen3tts" (general.type
+                      "model"): the talker, the language model that writes
+                      the speech codes
+    projector layer   the PROJECTOR, architecture "clip", general.type
+                      "mmproj": the code predictor, the speech tokenizer's
+                      decoder and, for the Base variant only, the speaker
+                      encoder
+
+So ResolveAsync gives ModelPath (the backbone) and ProjectorPaths[0] (the
+projector) together, which are the two paths CodeBrix.Ollama.ModelRunner's
+Qwen3TtsSpeechModel.LoadFromFilesAsync(modelPath, projectorPath) takes.
+
+    reads       config.json, generation_config.json, model.safetensors, the
+                GPT-2 tokenizer files (vocab.json, merges.txt,
+                tokenizer_config.json), the model card, and the speech
+                tokenizer's speech_tokenizer/config.json and weights
+    tokenizer   the vocab.json road, with the "qwen2" pre-tokenizer and all of
+                the checkpoint's special tokens (see the two changes on that
+                road above), padded to talker_config.text_vocab_size, then
+                extended with the codec's tokens as control tokens
+    output type F32, F16 or BF16. Auto takes the first tensor of two or more
+                dimensions that is bfloat16 or float16, LOOKING PAST one of
+                any other type, and F16 when there is none - BF16 for the
+                published checkpoints
+    also writes tokenizer.ggml.clean_spaces, and the general.sampling.* keys
+                read from generation_config.json, as the engine's newer
+                converter writes them for this model. The llama road writes
+                neither
+    no stop     NO STOP PARAMETER is written (see NO TEMPLATE LAYER above)
+    result      Architecture is Qwen3Tts; TensorCount and OutputBytes are the
+                backbone's, ProjectorTensorCount and ProjectorBytes the
+                projector's; Settings record architecture "Qwen3Tts"
+
+THE VARIANTS. Base and VoiceDesign have been converted and checked; CustomVoice
+takes the same code and is UNTESTED. VoiceDesign and CustomVoice have no
+speaker encoder, so their projector is a generation-only one
+(clip.has_audio_encoder false) - which the engine's loader accepts and the
+engine's own converter does not write. The Base conversion was compared tensor
+by tensor with the engine project's own published conversion of the same
+checkpoint: 310 of the backbone's 311 tensors are byte-identical, and the
+311th, the folded token embedding table, differs by about one bfloat16 unit in
+0.044% of its values, from the order of a summation.
+
+ShowAsync REPORTS Completion and Vision for every variant - Vision by the rule
+that any projector means vision (see CAPABILITY INFERENCE), though nothing
+about the model sees - and Audio as well for Base, whose projector carries an
+audio encoder. Read the capabilities of a Qwen3-TTS model as what the rules
+say, not as what the model does.
+
+WHAT IT COSTS. The 1.7B checkpoint converts in about 23 seconds on an M2 Pro,
+most of it folding the text projection into the token embedding table, with a
+peak of about 380 MB: the folded table is written a block of rows at a time,
+and every other tensor as it is read.
+
+    ConvertResult tts = await store.ConvertToGgufAsync(
+        "hf.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign:" +
+        "5ecdb67327fd37bb2e042aab12ff7391903235d3");
+    Console.WriteLine(tts.Architecture);           // Qwen3Tts
+    Console.WriteLine(tts.ProjectorTensorCount);   // > 0
+
+    ResolvedModel pair = await store.ResolveAsync(tts.Name);
+    string talker = pair.ModelPath;                // the backbone
+    string projector = pair.ProjectorPaths[0];     // the projector
 
 
 QUANTIZING A STORED GGUF MODEL
@@ -2822,12 +3305,15 @@ Exception. Catch the base type to catch all of it.
                                    blob the store does not have, a layer whose
                                    JSON will not decode, and a source model
                                    missing its config during a create
-      CheckpointFormatException    a checkpoint being converted to GGUF is not
-                                   the format it claims to be, declares
-                                   something the reader refuses to believe - an
-                                   unknown element type, an offset outside the
-                                   file, a header past the cap - or has no
-                                   config.json at all
+      CheckpointFormatException    a checkpoint being converted to GGUF, or
+                                   exported by the SnacDecoder or VoxCpm2
+                                   route, is not the format it claims to be,
+                                   declares something the reader refuses to
+                                   believe - an unknown element type, an offset
+                                   outside the file, a header past the cap -
+                                   has no config.json at all, or is not the
+                                   model its configuration describes (a tensor
+                                   missing, unrecognised or of another shape)
       DigestMismatchException      ExpectedDigest and ActualDigest, both
                                    "sha256:<hex>"; the bad file is already gone
       GgufFormatException          not a GGUF file, or a header this reader
@@ -2908,7 +3394,8 @@ WHAT THE BUNDLE PATHS ADD, exception by exception:
 
 Framework exceptions you will also see: ArgumentException (a null or blank
 model name or store directory; a ConvertOptions.AddedSpecialTokens entry the
-vocabulary does not hold, or any such entry for a SentencePiece checkpoint),
+vocabulary does not hold, or any such entry for a SentencePiece checkpoint; an
+ExportOptions.Precision a MuseCoco, SnacDecoder or VoxCpm2 route refuses),
 ArgumentNullException (a null Modelfile, a null
 GGUF path or stream), ArgumentOutOfRangeException (a ReduceOptions.BlockSize
 that is not greater than zero), ObjectDisposedException (any operation after
@@ -2918,7 +3405,9 @@ materializing a model with no publisher file tree; converting one that already
 holds a GGUF file or an ONNX graph; any Python entry point after
 PythonSupport.Shutdown), NotSupportedException (the managed reduction engine
 asked for something it does not cover; a checkpoint whose architecture,
-tokenizer or rotary scaling this version does not convert),
+tokenizer, pre-tokenizer or rotary scaling this version does not convert; a
+SNAC decoder with local attention, or a VoxCPM2 configuration asking for what
+the VoxCpm2 route does not build),
 UriFormatException (BaseUrl), and
 IOException and UnauthorizedAccessException from the file system, unwrapped. A
 RegistryException whose StatusCode is HttpStatusCode.Unauthorized is the one to
@@ -3222,6 +3711,61 @@ EXAMPLE 7 - IMPORT A FOLDER YOU DOWNLOADED BY HAND
             Overwrite = true,
         });
 
+EXAMPLE 8 - SET UP A TEXT-TO-SPEECH MODEL FOR ModelRunner
+---------------------------------------------------------
+    // Maya1 is two models: a GGUF language model that writes SNAC codes, and
+    // the SNAC codec's decoder, which turns the codes into audio. Both come
+    // from their publishers' ORIGINAL files, pinned to a commit by the tag,
+    // and both are set up ONCE, with nothing installed and no Python.
+    // (ToDictionary below needs using System.Linq.)
+    using var store = new ModelStore();
+    var progress = new Progress<PullProgress>(p => Console.WriteLine(p.Status));
+
+    const string maya1 = "hf.co/maya-research/maya1:" +
+        "b1b9b38ca9decbfcfd6c98ea93dd502bfd0f9572";
+    const string snac = "hf.co/hubertsiuzdak/snac_24khz:" +
+        "d73ad176a12188fcf4f360ba3bf2c2fbbe8f58ec";
+
+    // 1. Obtain both repositories as bundles. A null revision takes the tag.
+    foreach (string name in new[] { maya1, snac })
+    {
+        await foreach (PullProgress p in store.PullAsync(
+            name, PullOptions.ForHuggingFace(null, null, FileFilter.Default)))
+        {
+            Console.WriteLine(p.Status);
+        }
+    }
+
+    // 2. One-time setup. The language model becomes an ordinary GGUF model
+    //    (the tokenizer.json road, llama3 rotary scaling); the codec's
+    //    decoder becomes an ONNX bundle through the route that must be named.
+    ConvertResult gguf = await store.ConvertToGgufAsync(maya1, null, progress);
+    ExportResult decoder = await store.ExportToOnnxAsync(snac,
+        new ExportOptions { Route = ExportRoute.SnacDecoder }, progress);
+
+    // 3. Resolve both. The GGUF model is ONE path; the decoder bundle is a
+    //    (file name -> path) pair per file: snac_decoder.onnx and .json.
+    ResolvedModel lm = await store.ResolveAsync(gguf.Name);
+    ResolvedModel codec = await store.ResolveAsync(decoder.Name);
+    var snacFiles = codec.Files.ToDictionary(f => f.Name, f => f.BlobPath);
+
+    // 4. The hand-off. CodeBrix.Ollama.ModelRunner - a separate package,
+    //    installed at the same version - loads and runs them; see its
+    //    AGENT-README, GENERATING SPEECH. This package's work ends at paths:
+    //
+    //    await using ISpeechModel speech = await Maya1SpeechModel
+    //        .LoadFromFilesAsync(lm.ModelPath, snacFiles);
+    //    SpeechResult said = await speech.SynthesizeAsync(
+    //        new SpeechRequest("Hello from a model on this machine."));
+    //    await said.SaveAsync("hello.wav");
+
+    // The other two models: Qwen3-TTS is one ConvertToGgufAsync, and its
+    // ModelPath and ProjectorPaths[0] go to Qwen3TtsSpeechModel
+    // .LoadFromFilesAsync. VoxCPM2 is one ExportToOnnxAsync with
+    // Route = ExportRoute.VoxCpm2 AND Precision = "int8", and its resolved
+    // Files go to VoxCpm2SpeechModel.LoadFromFilesAsync. The repository's
+    // samples/SpeechModelTester does all three end to end.
+
 
 MINIMUM VIABLE PROJECT TEMPLATE
 ===============================
@@ -3472,7 +4016,9 @@ COMMON PITFALLS TO AVOID
     Python route writes the whole source bundle into a temporary folder and the
     tool writes its output beside it, so a machine whose /tmp is a RAM-backed
     file system - most Linux desktops - needs TMPDIR pointed at a real one
-    first. The PublisherOnnx route writes no temporary folder at all.
+    first. The PublisherOnnx route writes no temporary folder at all; the
+    SnacDecoder and VoxCpm2 routes copy nothing of the source into one but
+    write their output there before it is stored - gigabytes, for VoxCpm2.
 
 28. DO NOT expect ExportOptions.Precision to reach the Optimum route. It is
     passed verbatim to the GenAI builder, which decides what it accepts, and
@@ -3524,12 +4070,13 @@ COMMON PITFALLS TO AVOID
     managed engine on a machine with no Python records no Python anything.
 
 36. DO NOT expect ConvertToGgufAsync to convert a checkpoint outside what it
-    reads. It is the llama family, the GPT-2 byte-level and SentencePiece
-    tokenizers, safetensors and PyTorch zip pickles, and unscaled rotary
-    embedding. Anything else is REFUSED by name rather than approximated - a
-    file that loaded and was quietly wrong would be worse than a message - and
-    the message quotes what the checkpoint's own files said, which is the thing
-    to read before asking why.
+    reads. It is the llama family and Qwen3-TTS; the SentencePiece,
+    byte-level tokenizer.json and GPT-2 byte-level tokenizers; safetensors and
+    PyTorch zip pickles; and unscaled or llama3 rotary embedding. Anything else
+    is REFUSED by name rather than approximated - a file that loaded and was
+    quietly wrong would be worse than a message - and the message quotes what
+    the checkpoint's own files said, which is the thing to read before asking
+    why.
 
 37. DO NOT reach for ConvertOptions.AddedSpecialTokens unless the checkpoint's
     files really do declare no special token. It supplies what a tokenizer
@@ -3567,6 +4114,38 @@ COMMON PITFALLS TO AVOID
     held in ONE file - a publisher file tree is refused with a message pointing
     at ConvertToGgufAsync, and a model whose weights are spread over several
     files is a NotSupportedException.
+
+43. DO NOT export VoxCPM2 without Precision = "int8". ExportOptions.Precision
+    defaults to "fp32" for every route, and for VoxCpm2 that is a real,
+    all-single-precision bundle of about 9.2 GB that does not run on a 16 GB
+    machine. "int8" is about 3.3 GB. Nothing warns you: both are valid.
+
+44. DO NOT leave the speech routes to Auto. Auto never chooses SnacDecoder or
+    VoxCpm2, and a SNAC or VoxCPM2 checkpoint left to it goes to Optimum, which
+    needs Python and is not what you want. Name the route.
+
+45. DO NOT pass only ModelPath for a converted Qwen3-TTS model. It is TWO
+    files stored as one model: the backbone is ModelPath and the projector -
+    the code predictor and the audio decoder - is ProjectorPaths[0], and a
+    runner needs both. Nor read its Vision capability as meaning anything: it
+    comes from the rule that any projector means vision.
+
+46. DO NOT expect a config.json whose rope_type is "default" to convert. Some
+    newer configurations write that name for an UNSCALED rotary embedding, and
+    this version refuses every rope_type but "llama3" by name, that one
+    included.
+
+47. DO NOT expect the SnacDecoder route to export more than the 24 kHz decoder.
+    A SNAC model with local attention in its decoder - the publisher's 32 kHz
+    and 44 kHz models - is refused, the ENCODER is never exported, and there is
+    no MatMul in the graph for ReduceOnnxAsync to shrink. Likewise the VoxCpm2
+    route never exports the audio VAE's encoder, so its bundle cannot clone a
+    voice.
+
+48. DO NOT feed the VoxCpm2 bundle to another ONNX runtime and expect it to
+    load. Its local encoder and diffusion transformer use GroupQueryAttention
+    with causal = 0, which CodeBrix.Ollama.ModelRunner's interpreter implements
+    and stock ONNX Runtime does not.
 
 
 WHAT THIS PACKAGE DOES NOT DO
@@ -3612,20 +4191,28 @@ Do NOT reach for this package to:
   - Garbage-collect a store on its own. Blobs are removed by DeleteAsync, by
     the pruning PullAsync and CreateAsync do for the name they just wrote, and
     by PruneAsync when you call it; nothing runs in the background.
-  - RUN the files of a bundle, or EXPORT a checkpoint to ONNX without
-    Python. They are fetched, verified, stored and laid out
-    again as the publisher's tree, and exporting to ONNX is this library
-    driving the ONNX Runtime GenAI model builder or Hugging Face Optimum - or,
-    for the two MuseCoco routes, its own export script on torch - in an
-    interpreter YOU already have, never a re-implementation of either. Nothing
-    here runs a model of any kind - the separate CodeBrix.Ollama.ModelRunner
-    package runs a GGUF model, and also runs an exported or reduced ONNX graph
-    with nothing installed, from the paths ResolveAsync gives you. What this
-    package DOES do to a model's
-    weights itself, in its own managed code and with nothing installed, is
-    exactly two things: converting a llama-family checkpoint to GGUF, and
-    quantizing an ONNX graph. Both are described above. What you do with the
-    files is yours.
+  - RUN the files of a bundle, or EXPORT an arbitrary checkpoint to ONNX
+    without Python. They are fetched, verified, stored and laid out again as
+    the publisher's tree, and exporting to ONNX is this library driving the
+    ONNX Runtime GenAI model builder or Hugging Face Optimum - or, for the two
+    MuseCoco routes, its own export script on torch - in an interpreter YOU
+    already have, never a re-implementation of either. The exceptions are the
+    SnacDecoder and VoxCpm2 routes, which are this library's own managed code
+    for exactly those two models and nothing else. Nothing here runs a model of
+    any kind - the separate CodeBrix.Ollama.ModelRunner package runs a GGUF
+    model, and also runs an exported or reduced ONNX graph with nothing
+    installed, from the paths ResolveAsync gives you. What this package DOES do
+    to a model's weights itself, in its own managed code and with nothing
+    installed, is exactly three things: converting a llama-family or Qwen3-TTS
+    checkpoint to GGUF, exporting a SNAC decoder or VoxCPM2 to ONNX, and
+    quantizing an ONNX graph. All three are described above. What you do with
+    the files is yours.
+  - GENERATE OR PLAY SPEECH. This package sets up the three text-to-speech
+    models CodeBrix.Ollama.ModelRunner runs - Maya1 with its SNAC decoder,
+    Qwen3-TTS and VoxCPM2 - and resolves their paths; it synthesizes nothing,
+    writes no audio and streams none. Nor does it export what VOICE CLONING
+    needs: neither the SNAC encoder nor VoxCPM2's audio VAE encoder is
+    written, and a SNAC model other than the 24 kHz one is refused.
   - DECIDE ANYTHING ABOUT A LICENCE. It reports what a source states - an
     identifier, the address it was read from, the LICENSE text a bundle ships
     - and applies no rule of its own: no pull is refused over a licence or the
@@ -3642,7 +4229,9 @@ registry or from the Hugging Face repository, the list of addresses or the
 folder a publisher keeps a model in; listing, describing, copying, deleting and
 deriving models; exporting a bundle to ONNX and reducing the graphs it holds to
 smaller ones, and converting a checkpoint to a GGUF model a runner loads,
-keeping each result in the same store with its provenance; laying
+keeping each result in the same store with its provenance; setting up the
+three text-to-speech models ModelRunner runs from their publishers' original
+files; laying
 a bundle out as its publisher's own file tree; parsing and writing Modelfiles;
 reading GGUF headers; and turning a name into the paths a runner opens.
 
@@ -3801,6 +4390,48 @@ Feature-to-test-file map:
     https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelManager.Tests/Store/ModelStoreConvertTests.cs
     https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelManager.Tests/Convert/GgufConversionTests.cs
 
+  The tokenizer roads: a byte-level tokenizer.json read from the file, the
+  pre-tokenizer named from its declaration and every declaration refused, the
+  stricter added-token rule, both forms of merge; the vocab.json road's qwen2
+  pre-tokenizer and the added tokens only tokenizer_config.json lists
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelManager.Tests/Convert/TokenizerJsonBpeTokenizerExportTests.cs
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelManager.Tests/Convert/Gpt2BpeTokenizerExportTests.cs
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelManager.Tests/Convert/VocabularyExportTests.cs
+
+  Llama 3 rotary scaling: rope_freqs.weight checked against the factors the
+  engine project's own published Llama 3.1 conversion holds, and every other
+  rope_type refused by name
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelManager.Tests/Convert/Llama3RopeScalingTests.cs
+
+  Qwen3-TTS: the two files, key by key and tensor by tensor, over a synthetic
+  checkpoint; the projector layer, ProjectorPaths and ConvertResult's
+  projector figures through the store; and the single-precision exp the
+  conversion folds with
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelManager.Tests/Convert/Qwen3TtsConversionTests.cs
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelManager.Tests/Store/ModelStoreQwen3TtsConvertTests.cs
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelManager.Tests/Convert/TorchSingleExpTests.cs
+
+  The pickle reader's one accepted shape of BUILD, and every other refused
+    https://github.com/ellisnet/CodeBrix.Ollama/blob/main/tests/CodeBrix.Ollama.ModelManager.Tests/Convert/RestrictedUnpicklerStateDictionaryTests.cs
+
+  The SnacDecoder route: the configuration as the constructor reads it, the
+  tensor inventory, weight normalization in both namings, the graph's
+  operators, attributes and weights, the metadata, and every refusal - with a
+  gated live test (CODEBRIX_OLLAMA_RUN_LIVE_TESTS=1,
+  CODEBRIX_OLLAMA_RUN_SNAC_TESTS=1 and CODEBRIX_OLLAMA_SNAC_STORE=<store>) that
+  exports the publisher's own snac_24khz at a pinned commit
+    https://github.com/ellisnet/CodeBrix.Ollama/tree/main/tests/CodeBrix.Ollama.ModelManager.Tests/Export/Snac
+
+  The VoxCpm2 route: the configuration and its refusals, the tensor plan, the
+  8-bit block quantizer, the transformer graphs and the audio VAE decoder over
+  a small synthetic model, and the export through the store
+    https://github.com/ellisnet/CodeBrix.Ollama/tree/main/tests/CodeBrix.Ollama.ModelManager.Tests/Export/VoxCpm2
+
+  A console application that obtains, sets up and runs each of the three
+  text-to-speech models end to end, from the publishers' original files to a
+  WAV file, with both packages - its README.txt says how to run it
+    https://github.com/ellisnet/CodeBrix.Ollama/tree/main/samples/SpeechModelTester
+
   Quantizing a stored GGUF model with a quantizer the test supplies: the name
   the result takes, the bytes and provenance it stores, what is carried over,
   the progress it reports, the working folder removed on success and failure,
@@ -3902,16 +4533,22 @@ EXPORT      ExportToOnnxAsync(name, ExportOptions { Route, Precision,
             no bytes copied) | GenAiBuilder (onnxruntime_genai, torch,
             transformers, onnx) | Optimum (optimum, onnx, torch, transformers)
             | MuseCocoMusic and MuseCocoText (torch, numpy, onnx; FP32 ONLY,
-            reduce afterwards). Auto: ships .onnx -> PublisherOnnx;
-            config.json names BertForAttributModel -> MuseCocoText; names an
-            architecture the builder writes -> GenAiBuilder; else Optimum.
-            Auto never chooses MuseCocoMusic.
+            reduce afterwards) | SnacDecoder (MANAGED, NO PYTHON; the SNAC
+            24 kHz decoder -> snac_decoder.onnx + snac_decoder.json; FP32
+            ONLY) | VoxCpm2 (MANAGED, NO PYTHON; seven graphs with .onnx.data
+            side files + voxcpm2.json + tokenizer files; "int8" ~3.3 GB or
+            "fp32" ~9.2 GB - THE DEFAULT IS "fp32", PASS "int8"). Auto: ships
+            .onnx -> PublisherOnnx; config.json names BertForAttributModel ->
+            MuseCocoText; names an architecture the builder writes ->
+            GenAiBuilder; else Optimum. Auto never chooses MuseCocoMusic,
+            SnacDecoder or VoxCpm2.
             AllowRemoteCode runs the PUBLISHER'S OWN Python; false by default.
             AllowUnpatchedTransformers waives the transformers 5.10 floor
             for GenAiBuilder/Optimum; false by default; Check still reports it.
             TMPDIR must be on a real file system for a converting route
 EXPORT STATUS   materializing source -> exporting -> collecting -> writing
-            manifest -> success
+            manifest -> success. SnacDecoder and VoxCpm2 materialize nothing;
+            VoxCpm2 adds exporting <file> per graph and tokenizer file
 REDUCE      ReduceOnnxAsync(name, ReduceOptions { Mode, BlockSize, IsSymmetric,
             AccuracyLevel, Preprocess, OutputName, Overwrite, Engine, Files,
             NodesToExclude },
@@ -3960,33 +4597,51 @@ CONVERT     ConvertToGgufAsync(name, ConvertOptions { OutputType, Architecture,
             OutputName, Overwrite, ModelId, AddedSpecialTokens },
             IProgress<PullProgress>, ct) -> ConvertResult { Name, Architecture,
             TensorCount, OutputBytes, SourceBytes, TypeWritten, Tool,
-            ToolVersion }. A transformers CHECKPOINT held as a bundle becomes an
-            ORDINARY GGUF MODEL in the same store; ResolveAsync(name).ModelPath
-            is the file a runner loads. NEEDS NOTHING INSTALLED AND STARTS NO
-            PYTHON - it is this library's own managed code, whatever the
-            checkpoint is written in.
+            ToolVersion, ProjectorTensorCount, ProjectorBytes }. A
+            transformers CHECKPOINT held as a bundle becomes an ORDINARY GGUF
+            MODEL in the same store; ResolveAsync(name).ModelPath is the file
+            a runner loads. NEEDS NOTHING INSTALLED AND STARTS NO PYTHON - it
+            is this library's own managed code, whatever the checkpoint is
+            written in.
             Types (GgufOutputType): Auto (default, keeps the checkpoint's own
             type, read from the WEIGHTS) | F32 | F16 | BF16; one-dimensional
             and normalization tensors are always F32.
             Architecture (CheckpointArchitecture): Auto (default, from
-            config.json) | Llama - the llama family only.
-            Tokenizers: GPT-2 byte-level BPE (vocab.json + merges.txt) and
-            SentencePiece (tokenizer.model). Containers: safetensors and
-            PyTorch zip pickles, single or SHARDED with a *.index.json. A
-            pickle is read by a RESTRICTED reader that never imports and never
-            evaluates; a construct it will not interpret is
-            PickleRefusedException (.Construct).
+            config.json) | Llama (the llama family) | Qwen3Tts
+            (Qwen3TTSForConditionalGeneration: TWO files stored as one model,
+            the backbone as ModelPath and the projector as ProjectorPaths[0];
+            no stop parameter; general.sampling.* from generation_config.json).
+            Tokenizers, in order: SentencePiece (tokenizer.model), byte-level
+            BPE tokenizer.json (pre-tokenizer named from its declaration:
+            llama-bpe or gpt-2, anything else refused), GPT-2 byte-level BPE
+            (vocab.json + merges.txt; qwen2 for the Qwen2 tokenizer class).
+            Rotary scaling: unscaled or llama3 (writes rope_freqs.weight);
+            every other rope_type refused, "default" included. Containers:
+            safetensors and PyTorch zip pickles, single or SHARDED with a
+            *.index.json. A pickle is read by a RESTRICTED reader that never
+            imports and never evaluates (BUILD only for the _metadata of a
+            torch.save'd state dictionary, dropped); a construct it will not
+            interpret is PickleRefusedException (.Construct).
             AddedSpecialTokens: token CONTENTS to treat as added-and-special,
             for a checkpoint that declares them only in its own .py file. It
-            moves token TYPES only; the identifiers still come from
-            config.json. A content the vocabulary lacks, or any value at all
-            for a SentencePiece checkpoint, is an ArgumentException.
+            moves token TYPES only; the identifiers still come from the
+            files. A content the vocabulary lacks, or any value at all for a
+            SentencePiece checkpoint, is an ArgumentException.
             TMPDIR must be on a real file system. A checkpoint is gigabytes
 CONVERT NAME    the source's tag plus "gguf", or "gguf-f32" / "gguf-f16" /
             "gguf-bf16" when a type was forced. No tag of its own (or "latest")
             takes it alone: hf.co/x/y -> hf.co/x/y:gguf
 CONVERT STATUS  materializing source -> reading checkpoint -> writing gguf ->
-            creating model -> success
+            [writing projector gguf, Qwen3-TTS only] -> creating model ->
+            success
+SPEECH      setting up the three text-to-speech models ModelRunner runs, from
+            the publishers' original files, nothing installed: Maya1 =
+            ConvertToGgufAsync(maya1) + ExportToOnnxAsync(snac_24khz, Route =
+            SnacDecoder); Qwen3-TTS = ConvertToGgufAsync (ModelPath +
+            ProjectorPaths[0]); VoxCPM2 = ExportToOnnxAsync(Route = VoxCpm2,
+            Precision = "int8"). Hand the paths (and a bundle's Files as name
+            -> path pairs) to ModelRunner. samples/SpeechModelTester does all
+            three end to end
 DERIVED     a bundle this library produced. ModelInfo.DerivedFrom, .Tool,
             .ToolVersion, .Settings (all null for a bundle that was obtained);
             the config keys are on ModelConfigKeys (DerivedFrom, Tool,
@@ -4001,9 +4656,10 @@ MODELFILE   Modelfile.Parse(text) | Parse(reader) | ReadFileAsync(path); FROM
             MESSAGE REQUIRES;  GetParameters() -> ModelParameters
 GGUF        GgufMetadata.ReadAsync(path | stream, options, ct); header only,
             never tensor data; MaxArraySize 1024 (negative keeps everything)
-PYTHON      needed by the converting export routes and by the Python
-            reduction engine, and by nothing else - obtaining a model,
-            converting a checkpoint to GGUF and making an existing graph
+PYTHON      needed by the converting export routes (GenAiBuilder, Optimum,
+            the two MuseCoco routes) and by the Python reduction engine, and by
+            nothing else - obtaining a model, converting a checkpoint to GGUF,
+            the SnacDecoder and VoxCpm2 routes and making an existing graph
             smaller are pure managed code.
             PythonSupport.Check(options, modules) -> PythonSupportReport
             (never throws); PythonSupport.Require(options, feature, modules)

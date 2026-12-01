@@ -14,7 +14,9 @@ models in-process**, with no Ollama installation and no server:
   them. It converts a checkpoint into a GGUF model a runner can load, stores a smaller,
   quantized copy of a model that a quantizer the application supplies writes, exports a model to
   ONNX and makes the graphs it holds several times smaller, keeping each result in the same store
-  with a record of what made it. Pure managed code.
+  with a record of what made it. It also sets up three **text-to-speech models** from their
+  publishers' original files - Maya1 with the SNAC audio decoder, Qwen3-TTS VoiceDesign and
+  VoxCPM2 - with no Python. Pure managed code.
 * **CodeBrix.Ollama.ModelRunner** - runs a GGUF model in-process over a self-built native
   inference engine, bound through hand-written P/Invoke and exposed to the application through
   an interface contract: completion, streaming chat through the model's own chat template, tool
@@ -25,7 +27,9 @@ models in-process**, with no Ollama installation and no server:
   the machine. It **also runs ONNX models**, on a pure-managed interpreter inside the same
   package: tensors in and tensors out for a graph of your own, MIDI music streamed event by
   event as it is written, or text through the same interface contract - with nothing installed
-  at all and nothing native, so it runs wherever .NET runs.
+  at all and nothing native, so it runs wherever .NET runs. And it **generates speech**: text and
+  a description of the voice in, audio out as a WAV file, through one `ISpeechModel` contract
+  over the three text-to-speech models ModelManager sets up.
 
 The two packages do not depend on each other. An application asks ModelManager for the path of
 a model and hands that path to ModelRunner, or to any other in-process runner. The two are
@@ -97,6 +101,12 @@ that road works on a platform with no native library in the package at all.
   no conversion and no Python at all, and a checkpoint is converted by the ONNX Runtime GenAI model
   builder, by Hugging Face Optimum or, for MuseCoco, by this library's own exporter, running in a
   CPython the machine already has
+* Setting up **text-to-speech models** from their publishers' original files, once, with nothing
+  installed and no Python: Maya1 converts to an ordinary GGUF model (a `tokenizer.json`
+  vocabulary and Llama 3 rotary scaling are read since this release), Qwen3-TTS VoiceDesign
+  converts into a talker and a projector stored as one model, and the SNAC audio decoder and
+  VoxCPM2 export to ONNX through two managed routes, `ExportRoute.SnacDecoder` and
+  `ExportRoute.VoxCpm2` (VoxCPM2 at `Precision = "int8"`, about 3.3 GB)
 * Converting a checkpoint into a GGUF model with **nothing installed at all**: the weights a
   publisher ships - `safetensors` or PyTorch containers, one file or many - are read by this
   library's own managed code, mapped on to the tensor names the native inference engine expects
@@ -137,8 +147,8 @@ that road works on a platform with no native library in the package at all.
   takes a `CancellationToken` as its last parameter
 
 Not in this package: running a model, rendering chat templates, pushing to a registry,
-safetensors layers in an Ollama manifest, exporting a checkpoint to ONNX without Python,
-deciding anything about a licence, or any HTTP server.
+safetensors layers in an Ollama manifest, exporting a checkpoint to ONNX without Python (the two
+speech routes aside), deciding anything about a licence, or any HTTP server.
 
 ## CodeBrix.Ollama.ModelRunner supports:
 
@@ -195,10 +205,18 @@ deciding anything about a licence, or any HTTP server.
   package, with a managed byte-level byte-pair tokenizer read from the bundle's own files. What a
   bundle cannot honour - chat templates, embeddings, adapters and grammar-constrained output - is
   refused by name rather than answered wrongly
+* **Text to speech** (`ISpeechModel`), from a text and a description of the voice: Maya1
+  (`Maya1SpeechModel`, a GGUF model plus the SNAC decoder on the ONNX road, 24 kHz, English, with
+  inline tags such as `<laugh>`), Qwen3-TTS VoiceDesign (`Qwen3TtsSpeechModel`, 24 kHz, ten
+  languages, faster than real time on an Apple M2 Pro) and VoxCPM2 (`VoxCpm2SpeechModel`, seven
+  ONNX graphs, 48 kHz, about twenty times slower than real time on the same machine). A
+  `SpeechResult` is mono float samples with the seed that made them - the same seed repeats a
+  run bit for bit - and `WaveFile` writes them as 16-bit PCM or 32-bit float WAV. The audio is
+  returned whole: no streaming, no voice cloning
 * The same async-only API rule: `Task`, `Task<T>` or `IAsyncEnumerable<T>`, with a
   `CancellationToken` last
 
-Not in this package: an HTTP server or client, multimodal (vision or audio) models, speculative
+Not in this package: an HTTP server or client, multimodal (vision or audio input) models, speculative
 decoding with a draft model, converting a training framework's checkpoint into a model file or
 making an ONNX graph smaller (that is the other package's work), keeping a store of models,
 session save and restore, serving many conversations from one loaded model at once, training, or
@@ -234,6 +252,9 @@ runs everywhere with nothing installed.
   loaded graph then settles at, so size for the load and not for the steady state. It runs on
   every platform .NET runs on, including ones this package ships no native library for, because
   that road never loads one.
+* For ModelRunner's speech models: the files ModelManager set up, and memory for them - Maya1's
+  GGUF is about 6.6 GB at BF16 and Qwen3-TTS's talker and projector about 4.2 GB, both memory
+  mapped; VoxCPM2's int8 graphs hold about 3.3 GB. Nothing else is installed for any of them.
 
 ## Sample Code
 
@@ -546,6 +567,30 @@ await foreach (MidiEvent e in model.GenerateAsync(options))
 await model.SaveAsync("/tmp/piece.mid", events);
 ```
 
+### Speak a Sentence in a Described Voice and Save It as a WAV File
+
+```csharp
+using CodeBrix.Ollama.ModelManager;
+using CodeBrix.Ollama.ModelRunner;
+
+// Qwen3-TTS VoiceDesign, converted once from the publisher's checkpoint by
+// ModelManager's ConvertToGgufAsync: a talker and a projector stored as one model.
+using var store = new ModelStore();
+var resolved = await store.ResolveAsync("hf.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign:gguf");
+
+await using ISpeechModel speech = await Qwen3TtsSpeechModel.LoadFromFilesAsync(
+    resolved.ModelPath, resolved.ProjectorPaths[0]);
+
+SpeechResult result = await speech.SynthesizeAsync(new SpeechRequest("Good morning!")
+{
+    VoiceDescription = "A warm, calm female voice in her thirties, speaking slowly.",
+    Language = "en",
+    Seed = 1234,                          // the same seed repeats the audio exactly
+});
+
+await result.SaveAsync("/tmp/good-morning.wav", WaveSampleFormat.Pcm16);
+```
+
 ### Pair the Two Packages
 
 ```csharp
@@ -592,6 +637,11 @@ library.
 Additional sample code and usage examples are available in the test projects:
 https://github.com/ellisnet/CodeBrix.Ollama/tree/main/tests/CodeBrix.Ollama.ModelManager.Tests
 https://github.com/ellisnet/CodeBrix.Ollama/tree/main/tests/CodeBrix.Ollama.ModelRunner.Tests
+
+The speech models are tested end to end - downloaded from their publishers, set up by
+ModelManager, run by ModelRunner and written to a WAV file - by a console application in the
+repository, described in its own README:
+https://github.com/ellisnet/CodeBrix.Ollama/tree/main/samples/SpeechModelTester
 
 ## License
 

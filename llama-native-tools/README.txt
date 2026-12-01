@@ -62,7 +62,8 @@ FOLDER MAP
 
   llama.cpp/              THE VENDORED UPSTREAM SOURCE - a build-sufficient
                           SUBSET of llama.cpp (CMakeLists.txt, LICENSE, cmake/,
-                          ggml/, src/, include/; 25 MB), unmodified.
+                          ggml/, src/, include/, vendor/ and tools/mtmd/, each
+                          less a few named files; 42 MB at b12891), unmodified.
                           UPSTREAM.txt records the URL, tag, commit, dates, the
                           exact copy command, what was deliberately NOT copied
                           and why. Never edited - if a build ever needs a change
@@ -76,7 +77,10 @@ FOLDER MAP
                           builds the gate tools. Read its header comment for
                           why one library
   patches/                local changes to the vendored source, applied at build
-                          time to a scratch copy. EMPTY as of 2026-09-15
+                          time to a scratch copy. TWO from 2026-12-01, both for
+                          the Qwen3-TTS driver: 001 exports the token-embedding
+                          row getters, 002 applies the Qwen3-TTS code
+                          predictor's temperature - see patches/README.txt
   test-vectors/           the conformance model (synthetic, generated here, NOT
                           third-party content), its reference logits, and the
                           C generator and checker - see its README.txt
@@ -115,7 +119,37 @@ WHICH README TO READ
 Each one lists the tools to install on that machine, with the exact command,
 and nothing else is needed.
 
-  >>> STATUS 2026-09-15: ALL SEVEN slices are built and adopted - six with the
+  >>> STATUS 2026-11-30 - RELEASE BLOCKER: THE SEVEN SHIPPED NATIVES ARE AT TWO
+      DIFFERENT llama.cpp COMMITS, AND FIVE OF THEM ARE OUT OF STEP WITH THE
+      MANAGED BINDING.
+
+      The vendored snapshot moved from b10221 to b12891 (commit ce94c097, with
+      libmtmd for text-to-speech - llama.cpp/UPSTREAM.txt) and the managed
+      binding in CodeBrix.Ollama.ModelRunner moved with it (six mirrored
+      structures - five of them larger - and two sampler signatures changed).
+      Only the two macOS
+      slices were rebuilt: osx-arm64 and osx-x64, both built on the Apple
+      Silicon Mac mini, full gate passed, adopted. The FIVE OTHERS -
+      linux-x64, linux-arm64, linux-riscv64, win-x64, win-arm64 - ARE STILL
+      THE b10221 BUILDS. The binding's loader refuses a native whose build
+      record does not name commit ce94c097, so on those five RIDs ModelRunner
+      now fails at load with a NativeLibraryException (by design: the
+      alternative is reading b12891-layout structures with a b10221 library).
+
+      DO NOT PUBLISH A ModelRunner PACKAGE until all five are rebuilt from this
+      snapshot with linux/build.sh and windows\build-win-*.ps1, gated, adopted
+      and recorded in BUILD-PROVENANCE.txt (the scripts were updated for
+      libmtmd on 2026-11-30 but have NOT been run at b12891). When they are,
+      replace this block with the usual status.
+
+      2026-12-01: both macOS slices were rebuilt from the same snapshot WITH
+      the two patches now in patches/ (for the Qwen3-TTS driver), gated and
+      re-adopted. The five rebuilds above will apply the same two patches -
+      every platform's script applies everything in patches/ - and the shared
+      smoke test now requires the two entry points patch 001 exports. <<<
+
+  >>> STATUS 2026-09-15 (history; superseded by the block above for everything
+      that concerns which commit each RID is at): ALL SEVEN slices are built and adopted - six with the
       full gate passed, and win-arm64 adopted by Jeremy's decision WITHOUT its
       executing checks (see the end of this block).
       osx-x64 on the Intel Mac mini and osx-arm64 on the Apple Silicon Mac
@@ -202,14 +236,24 @@ including a dev build from output/<rid>/ dropped into the tree to try it.
 
 THE VENDORED COMMIT
 --------------------------------------------------------------------------------
-  llama.cpp tag b10221 = commit 815a2a5915f22ce6a760c676389c5dfe8535c08f
-  ("vendor : update BoringSSL to 0.20260730.0 (#26353)", 2026-08-01)
-  ggml 0.18.0.  MIT.
+  llama.cpp tag b12891 = commit ce94c097bc2e6d8023728ce9f85de8247264d8b7
+  ("kv-cache : reuse SWA cells shared by several sequences once masked for all
+  of them (#32309)", 2026-12-01 UTC), llama 1.1.0-dev, ggml 1.1.1.  MIT.
+  Vendored on 2026-11-30, the newest upstream tag that day.
 
-It is the commit LLamaSharp v0.29.0+34 pins its bindings to, so the managed
-binding in CodeBrix.Ollama.ModelRunner, this source and the shipped natives all
-describe one C API. llama.cpp/UPSTREAM.txt explains the choice and records how
-to verify the snapshot against upstream.
+  The snapshot now includes libmtmd (tools/mtmd) and the vendor/ libraries it
+  needs, and the library exports libmtmd's C API (mtmd_* / mtmd_helper_*)
+  beside llama_* / ggml_* / gguf_*: that is what brings text-to-speech
+  (Qwen3-TTS and the other audio generators libmtmd runs) into the package.
+
+The managed binding in CodeBrix.Ollama.ModelRunner is written against this
+commit's headers and checks the commit at load time. It is no longer tied to
+LLamaSharp's pin (b10221 was chosen on 2026-09-15 because LLamaSharp v0.29.0+34
+pinned it). llama.cpp/UPSTREAM.txt explains the choice - text-to-speech and two
+CVEs fixed after b10221 - and records how to verify the snapshot against
+upstream. Until 2026-11-30 the snapshot was b10221 (815a2a5915f2..., 2026-08-01,
+ggml 0.18.0); see the STATUS block above for which shipped natives are still
+built from it.
 
 
 SECURITY REBASE POLICY

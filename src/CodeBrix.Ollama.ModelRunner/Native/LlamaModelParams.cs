@@ -29,6 +29,9 @@ internal unsafe struct LlamaModelParams
     /// <summary>How the weights reach memory.</summary>
     public LlamaLoadMode LoadMode;
 
+    /// <summary>Whether the rows of the tensors the architecture marks are read on demand.</summary>
+    public LlamaLazyMode LazyMode;
+
     /// <summary>The GPU that holds the whole model when <see cref="SplitMode"/> is <see cref="LlamaSplitMode.None"/>.</summary>
     public int MainGpu;
 

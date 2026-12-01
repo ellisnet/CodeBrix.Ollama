@@ -68,9 +68,145 @@ Samples, tools and other non-package content in this repository
       because that is where a consumer writes it too. Every test
       in it is gated; with the gate shut the whole assembly skips and nothing
       is downloaded, converted or loaded. MAINTAINER-README.txt has the recipe
-      and the measurements.
+      and the measurements. The speech classes are the one exception to the
+      pulling: they read a store a maintainer has already filled - see SPEECH
+      MODEL LIVE TESTS below.
 
   samples/ModelQueryTool - a sample application, work in progress.
+
+  samples/SpeechModelTester/
+      A console application, not packed, that tests the three text-to-speech
+      models END TO END, from the publishers' original files to a WAV file:
+      Maya1 (with the SNAC 24 kHz decoder), Qwen3-TTS 1.7B VoiceDesign and
+      VoxCPM2. It is how the speech features of the two packages are tested
+      together, as an application uses them: one run pulls each publisher's
+      repository at a pinned commit into a model store (only when the
+      settings allow downloading), runs the one-time ModelManager setup that
+      has not been done yet (the GGUF conversion, the SNAC decoder export, the
+      int8 VoxCPM2 export), loads the model with ModelRunner, synthesizes,
+      writes the WAV with ModelRunner's WaveFile and prints a summary that
+      includes the seed, so that the run can be repeated. Like the two
+      packages, its two libraries do not reference each other: the only
+      project that references ModelManager hands plain paths to the only one
+      that references ModelRunner. Nothing is installed and no Python is
+      started at any step.
+
+        dotnet build -c Release \
+            samples/SpeechModelTester/src/SpeechModelTester
+        samples/SpeechModelTester/src/SpeechModelTester/bin/Release/net10.0/SpeechModelTester \
+            samples/SpeechModelTester/examples/maya1-pcm16.json
+
+      THE SETTINGS FILE is one JSON object - comments and a trailing comma
+      allowed, keys case-sensitive, an unknown or repeated key an error, every
+      problem reported at once - naming the model (maya1,
+      qwen3-tts-voicedesign or voxcpm2), the text, the voice description,
+      whether downloading is allowed, the store folder and the output .wav,
+      and optionally a language (Qwen3-TTS only), a seed, the WAV format
+      (pcm16 or float32) and generation overrides. Relative paths resolve
+      against the settings file's folder, a leading "~" is refused, and a
+      store folder whose parent does not exist is refused, so that a store on
+      an unmounted /Volumes/<name>/ is never created on the boot drive. While a
+      setup runs, TMPDIR points at a scratch folder inside the store.
+      examples/ holds one settings file per model and the live-run files;
+      the WAVs they write go to output/, which git ignores (the rule is
+      anchored, /output/, so that it does not also ignore the source folder
+      src/SpeechModelTester/Output/ on a case-insensitive disk).
+
+      EXIT CODES: 0 speech written; 1 usage; 2 settings, including an override
+      or a language the model refuses (checked before anything is
+      downloaded); 3 files missing and downloading not allowed; 4 a step not
+      implemented (none of the three today); 5 download failed; 6 anything
+      else (--verbose adds the stack trace); 130 cancelled with Ctrl+C.
+
+      Measured on the Apple-silicon Mac mini (M2 Pro, Release, 2026-12-01),
+      generation time against the audio's length: Maya1 about 4 x real time;
+      Qwen3-TTS VoiceDesign FASTER than real time (about 20 frames a second
+      against 12.5 per second of audio; loads in 6-6.5 s cold, about 1 s
+      warm); VoxCPM2 about 20 x (1 min 42 s for a 4.96 s sentence, 48 kHz; its
+      int8 export is 18 files, 3.27 GB). All three repeat bit for bit per
+      seed, across processes. The sample's own tests (its tests/ folder) reach
+      no network and load no model. samples/SpeechModelTester/README.txt is
+      the whole story: the pins, the setups, the overrides, the seams, and how
+      to add a model.
+
+
+SPEECH MODEL LIVE TESTS
+=======================
+Four classes in CodeBrix.Ollama.EndToEnd.Tests run the speech models on their
+real weights, out of a model store a maintainer has ALREADY FILLED; they
+download and convert nothing themselves.
+
+  Maya1SpeechLiveTests       the model card's prompt against the real
+                             tokenizer; one sentence twice with one seed
+                             (identical samples) and a shorter one
+  Qwen3TtsSpeechLiveTests    VoiceDesign: the reference's prompt slicing
+                             against the real tokenizer; two described voices,
+                             repeatable; the code predictor's temperature
+                             reaching the projector (llama-native-tools patch
+                             002); a refused concurrent call and a
+                             cancellation that leaves the model usable; and
+                             the Base checkpoint without a description, when
+                             the store holds it (skipped otherwise)
+  VoxCpm2SpeechLiveTests     one sentence in two designed voices, ended by the
+                             stop head, 48 kHz, a seed repeating itself
+  SnacDecoderReferenceTests  the store's managed SNAC decoder graph, run by
+                             the runner, against a double-precision C#
+                             reference written from the publisher's layers.py:
+                             two small synthetic checkpoints made in the test
+                             (the live gate alone), and the published weights
+                             out of the store
+
+What they check is what can be checked without a listener - length, level,
+pitch, the stop and repeatability - and every one leaves its WAV files behind
+so that a person can LISTEN.
+
+  CODEBRIX_OLLAMA_RUN_LIVE_TESTS=1     the gate every one of them carries
+  CODEBRIX_OLLAMA_SPEECH_STORE         the filled store; unset, every test
+                                       that needs it skips
+  CODEBRIX_OLLAMA_SPEECH_OUTPUT_DIR    optional: where the WAVs go; unset, the
+                                       store's tmp/maya1-live,
+                                       tmp/qwen3tts-live or tmp/voxcpm2-live
+
+The names the classes expect in the store (Infrastructure/SpeechStore.cs and
+VoxCpm2SpeechLiveTests, which pin the commits):
+
+  hf.co/maya-research/maya1:gguf
+  hf.co/hubertsiuzdak/snac_24khz and hf.co/hubertsiuzdak/snac_24khz:onnx
+  hf.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign:<commit>-gguf
+  hf.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base:<commit>-gguf      (optional)
+  hf.co/openbmb/VoxCPM2:<commit>-onnx
+
+A store samples/SpeechModelTester filled holds the Qwen3-TTS VoiceDesign and
+VoxCPM2 names (its pins are the same commits) but not the Maya1 and SNAC ones,
+which are the store's DEFAULT names: convert the stored Maya1 checkpoint once
+more with no OutputName, and run the ModelManager suite's SnacDecoderLiveTests
+against the same store, which pulls snac_24khz at its pinned commit (about
+80 MB) and exports hf.co/hubertsiuzdak/snac_24khz:onnx. That test carries its
+own gates: CODEBRIX_OLLAMA_RUN_LIVE_TESTS=1, CODEBRIX_OLLAMA_RUN_SNAC_TESTS=1
+and CODEBRIX_OLLAMA_SNAC_STORE naming the store.
+
+Build Release, point TMPDIR at the store's volume, and run ONE CLASS AT A TIME -
+Maya1 is 6.6 GB at BF16, the Qwen3-TTS talker and projector 4.2 GB, VoxCPM2's
+graphs 3.3 GB, and VoxCPM2 takes minutes:
+
+  dotnet build tests/CodeBrix.Ollama.EndToEnd.Tests/CodeBrix.Ollama.EndToEnd.Tests.csproj -c Release -p:GeneratePackageOnBuild=false
+  CODEBRIX_OLLAMA_RUN_LIVE_TESTS=1 CODEBRIX_OLLAMA_SPEECH_STORE=<the store> \
+    dotnet tests/CodeBrix.Ollama.EndToEnd.Tests/bin/Release/net10.0/CodeBrix.Ollama.EndToEnd.Tests.dll -class '*Qwen3TtsSpeechLiveTests' -showLiveOutput
+
+Two more gated members sit in CodeBrix.Ollama.ModelRunner.Tests. One
+VoxCpm2TokenizerTests member checks the whole published VoxCPM2 tokenizer out
+of the same store (the live gate and CODEBRIX_OLLAMA_SPEECH_STORE). And
+OnnxConvolutionPerformanceTests, gated by
+CODEBRIX_OLLAMA_RUN_PERFORMANCE_TESTS=1, times the convolution shapes a SNAC
+decoder spends its time in and prints what it measured; it holds the result to
+nothing but a correct answer, and its numbers mean something only in a Release
+build. MAINTAINER-README.txt, TEXT TO SPEECH (maintainer), has the
+measurements.
+
+The Linux and Windows native libraries in this working tree are still the
+previous llama.cpp build and are out of step with the binding, so the GGUF
+speech tests (Maya1 and Qwen3-TTS) run only on macOS until they are rebuilt;
+MAINTAINER-README.txt, BEFORE THE NEXT RELEASE, has the steps.
 
 
 MUSECOCO FIXTURES AND LOCAL-CHECKPOINT TEST

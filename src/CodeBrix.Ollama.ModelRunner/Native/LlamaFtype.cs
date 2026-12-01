@@ -115,6 +115,9 @@ internal enum LlamaFtype : int
     /// <summary>Mostly Q2_0.</summary>
     MostlyQ2_0 = 41,
 
+    /// <summary>Mostly 8-bit float, E4M3.</summary>
+    MostlyF8E4M3 = 42,
+
     /// <summary>Not recorded in the file; the engine guessed.</summary>
     Guessed = 1024,
 }

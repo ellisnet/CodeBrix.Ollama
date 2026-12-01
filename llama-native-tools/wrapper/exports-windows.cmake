@@ -3,12 +3,12 @@
 # ==============================================================================================
 #
 # This is the Windows counterpart of exports-linux.map and exports-macos.txt: it decides which
-# symbols leave the library. The other two are static pattern lists (llama_* ggml_* gguf_*
+# symbols leave the library. The other two are static pattern lists (llama_* ggml_* gguf_* mtmd_*
 # codebrix_llama_*) that the linker applies to whatever the static archives contain. A Windows
 # .def file cannot hold patterns, only names - so this script produces the names by reading the
 # static archives that were just built, with the same rule:
 #
-#     every C-linkage symbol named llama_* / ggml_* / gguf_* that is DEFINED in one of the
+#     every C-linkage symbol named llama_* / ggml_* / gguf_* / mtmd_* that is DEFINED in one of the
 #     archives is exported; everything else stays inside the DLL.
 #
 # WHY NOT __declspec(dllexport) THROUGH THE LLAMA_API / GGML_API MACROS
@@ -20,6 +20,12 @@
 #   Linux and macOS those never leak because mangled names do not match the llama_*/ggml_*
 #   patterns; on Windows a dllexport cannot be taken back by a .def file (the linker merges
 #   both). Reading the archives and listing the C-linkage names gives exactly the Unix surface.
+#
+# mtmd_* (from 2026-11-30): libmtmd's C API, read from the mtmd archive like the rest. mtmd.h
+#   marks it MTMD_API, which expands to dllexport only under LLAMA_SHARED + LLAMA_BUILD - left
+#   undefined here for the reason above - so the .def is again the only thing that exports it.
+#   Its one C++ entry point (mtmd_get_memory_usage) is mangled ('?...') and is not taken.
+#   NOT YET RUN ON WINDOWS: the first Windows build at the new snapshot is the first test of it.
 #
 # HOW IT IS CALLED (from CMakeLists.txt, as a custom command that runs after the archives
 # are built and before the DLL is linked):
@@ -41,7 +47,7 @@
 # ggml-cpu's 256 KB ggml_table_f32_f16; the linker allocates them at link time). Not taken: UNDEF
 # with a zero value, which is a reference to something defined elsewhere - a .def entry with no
 # definition behind it fails the link. C++ names are mangled and start with '?', so the
-# llama_/ggml_/gguf_ test excludes them. Data symbols are written with the DATA keyword so an
+# llama_/ggml_/gguf_/mtmd_ test excludes them. Data symbols are written with the DATA keyword so an
 # import library built from this .def describes them correctly. The two codebrix_llama_*
 # identity functions carry their own dllexport in codebrix_llama.c and are not part of any
 # archive, so they are not listed here.
@@ -78,18 +84,18 @@ foreach (_i RANGE 0 ${_last})
 
     # Keep only the lines that can possibly be wanted; the llama archive alone has ~480,000.
     file(STRINGS "${_listing}" _lines
-         REGEX "^[0-9A-Fa-f]+ [0-9A-Fa-f]+ (SECT[0-9A-Fa-f]+|UNDEF) +notype( +\\(\\))? +External +\\| +(llama_|ggml_|gguf_)[A-Za-z0-9_]+ *$")
+         REGEX "^[0-9A-Fa-f]+ [0-9A-Fa-f]+ (SECT[0-9A-Fa-f]+|UNDEF) +notype( +\\(\\))? +External +\\| +(llama_|ggml_|gguf_|mtmd_)[A-Za-z0-9_]+ *$")
 
     set(_n_fn 0)
     set(_n_data 0)
     foreach (_line IN LISTS _lines)
-        if (_line MATCHES "^[0-9A-Fa-f]+ [0-9A-Fa-f]+ SECT[0-9A-Fa-f]+ +notype +\\(\\) +External +\\| +((llama_|ggml_|gguf_)[A-Za-z0-9_]+) *$")
+        if (_line MATCHES "^[0-9A-Fa-f]+ [0-9A-Fa-f]+ SECT[0-9A-Fa-f]+ +notype +\\(\\) +External +\\| +((llama_|ggml_|gguf_|mtmd_)[A-Za-z0-9_]+) *$")
             list(APPEND _functions "${CMAKE_MATCH_1}")
             math(EXPR _n_fn "${_n_fn} + 1")
-        elseif (_line MATCHES "^[0-9A-Fa-f]+ [0-9A-Fa-f]+ SECT[0-9A-Fa-f]+ +notype +External +\\| +((llama_|ggml_|gguf_)[A-Za-z0-9_]+) *$")
+        elseif (_line MATCHES "^[0-9A-Fa-f]+ [0-9A-Fa-f]+ SECT[0-9A-Fa-f]+ +notype +External +\\| +((llama_|ggml_|gguf_|mtmd_)[A-Za-z0-9_]+) *$")
             list(APPEND _data "${CMAKE_MATCH_1}")
             math(EXPR _n_data "${_n_data} + 1")
-        elseif (_line MATCHES "^[0-9A-Fa-f]+ ([0-9A-Fa-f]+) UNDEF +notype +External +\\| +((llama_|ggml_|gguf_)[A-Za-z0-9_]+) *$")
+        elseif (_line MATCHES "^[0-9A-Fa-f]+ ([0-9A-Fa-f]+) UNDEF +notype +External +\\| +((llama_|ggml_|gguf_|mtmd_)[A-Za-z0-9_]+) *$")
             # COMMON data if the value (the size) is non-zero; a plain reference otherwise.
             # (Copy the captures first: the MATCHES below overwrites CMAKE_MATCH_n.)
             set(_value "${CMAKE_MATCH_1}")
@@ -123,11 +129,11 @@ list(LENGTH _data _n_data)
 if (_n_functions LESS 100)
     # The public API alone is over 200 C functions; anything smaller means the archives were
     # not read correctly, and the resulting DLL would be useless.
-    message(FATAL_ERROR "exports-windows.cmake: only ${_n_functions} llama_/ggml_/gguf_ functions found - the dumpbin output was not understood")
+    message(FATAL_ERROR "exports-windows.cmake: only ${_n_functions} llama_/ggml_/gguf_/mtmd_ functions found - the dumpbin output was not understood")
 endif()
 
 set(_content "; codebrix_llama.dll export list - GENERATED by wrapper/exports-windows.cmake, do not edit.\n")
-string(APPEND _content "; Every C-linkage llama_* / ggml_* / gguf_* symbol defined in the static archives:\n")
+string(APPEND _content "; Every C-linkage llama_* / ggml_* / gguf_* / mtmd_* symbol defined in the static archives:\n")
 string(APPEND _content "; ${_n_functions} functions, ${_n_data} data symbols. Same rule as exports-linux.map / exports-macos.txt.\n")
 string(APPEND _content "EXPORTS\n")
 foreach (_f IN LISTS _functions)

@@ -46,9 +46,10 @@ public sealed class ConvertOptions
     /// model enters this library.
     /// </para>
     /// <para>
-    /// It changes the token TYPES and nothing else. The identifiers of the special tokens still come from
-    /// <c>config.json</c>, as they always did, so a model still ends generation on the token its configuration
-    /// names whether or not anything is supplied here.
+    /// It changes the token TYPES and nothing else. The identifiers of the special tokens are read exactly as
+    /// they are without it - from <c>config.json</c>, and for a checkpoint whose tokenizer is a
+    /// <c>tokenizer.json</c>, from that file's added tokens first - so a model still ends generation on the
+    /// token its files name whether or not anything is supplied here.
     /// </para>
     /// <para>
     /// Every entry must be a token the checkpoint's vocabulary holds. One that is not fails the conversion with

@@ -458,6 +458,20 @@ public sealed class ModelStore : IModelStore, IDisposable
             throw new ArgumentException("MuseCoco exports FP32. Use ReduceOnnxAsync afterward for INT8 or INT4.", nameof(options));
         }
 
+        if (route == ExportRoute.SnacDecoder)
+        {
+            return await ExportSnacDecoderAsync(
+                layers, sourceName, outputName, license, configJson, effective, progress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (route == ExportRoute.VoxCpm2)
+        {
+            return await ExportVoxCpm2Async(
+                layers, sourceName, outputName, license, configJson, effective, progress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         IReadOnlyDictionary<string, string> settings = OnnxExport.SettingsFor(route, effective);
 
         if (route == ExportRoute.PublisherOnnx)
@@ -587,6 +601,148 @@ public sealed class ModelStore : IModelStore, IDisposable
 
         Report(progress, "success");
         return new ExportResult(outputName, written, OnnxExport.PublisherTool, null, ExportRoute.PublisherOnnx);
+    }
+
+    /// <summary>
+    /// Exports the decoder of a SNAC checkpoint with this library's own managed exporter. No interpreter is
+    /// looked for or started, and nothing of the source is laid out: the checkpoint is read straight out of
+    /// its blob, and only the graph and its metadata are written to a temporary folder before they are stored.
+    /// </summary>
+    /// <param name="layers">The decoded layers of the source bundle.</param>
+    /// <param name="sourceName">The source model, spelled as it is stored.</param>
+    /// <param name="outputName">The name the derived bundle is stored under.</param>
+    /// <param name="license">What the source states about the licence, carried over unchanged.</param>
+    /// <param name="configJson">The text of the source's <c>config.json</c>, or <see langword="null"/>.</param>
+    /// <param name="options">The options the caller gave.</param>
+    /// <param name="progress">Where progress reports go, or <see langword="null"/>.</param>
+    /// <param name="cancellationToken">A token that cancels the work.</param>
+    /// <returns>What was written.</returns>
+    private async Task<ExportResult> ExportSnacDecoderAsync(
+        ModelLayerReader layers,
+        string sourceName,
+        string outputName,
+        LicenseRecord license,
+        string configJson,
+        ExportOptions options,
+        IProgress<PullProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        RequireCoreContract();
+
+        //Everything that can refuse the source without reading its weights is checked first, so that a model
+        //this route was never going to export says so before a byte is written.
+        SnacDecoderExport.RequirePrecision(options);
+        SnacDecoderConfig config = SnacDecoderExport.ReadConfig(configJson, sourceName);
+        ResolvedFile checkpoint = SnacDecoderExport.FindCheckpoint(layers.BundleFiles, sourceName);
+        string revision = ReadConfigProperty(layers.Config, ModelConfigKeys.Revision);
+        var source = new SnacExportSource(
+            sourceName, ReadConfigProperty(layers.Config, ModelConfigKeys.Repository), revision, checkpoint.Name);
+        IReadOnlyDictionary<string, string> settings = SnacDecoderExport.SettingsFor(options, revision);
+
+        string work = Path.Combine(
+            Path.GetTempPath(), "codebrix-ollama-export-" + Guid.NewGuid().ToString("N"));
+        string output = Path.Combine(work, "onnx");
+
+        try
+        {
+            Directory.CreateDirectory(output);
+
+            Report(progress, "exporting");
+            OnnxExportRun run = await SnacDecoderExport.RunAsync(
+                config, checkpoint.BlobPath, output, source, cancellationToken).ConfigureAwait(false);
+
+            Report(progress, "collecting");
+            var provenance = new DerivedProvenance(
+                sourceName, run.Tool, run.ToolVersion, settings, BundleFormatDetector.Derived, license);
+
+            Report(progress, "writing manifest");
+            IReadOnlyList<string> written = await WriteDerivedBundleAsync(
+                outputName, output, provenance, options.Overwrite, cancellationToken).ConfigureAwait(false);
+
+            Report(progress, "success");
+            return new ExportResult(outputName, written, run.Tool, run.ToolVersion, ExportRoute.SnacDecoder);
+        }
+        finally
+        {
+            TryDeleteDirectory(work);
+        }
+    }
+
+    /// <summary>
+    /// Exports a VoxCPM2 checkpoint with this library's own managed exporter. No interpreter is looked for or
+    /// started, and nothing of the source is laid out: both checkpoints are read straight out of their blobs, and
+    /// only the graphs, their side files, the metadata and copies of the tokenizer files are written to a temporary
+    /// folder before they are stored.
+    /// </summary>
+    /// <param name="layers">The decoded layers of the source bundle.</param>
+    /// <param name="sourceName">The source model, spelled as it is stored.</param>
+    /// <param name="outputName">The name the derived bundle is stored under.</param>
+    /// <param name="license">What the source states about the licence, carried over unchanged.</param>
+    /// <param name="configJson">The text of the source's <c>config.json</c>, or <see langword="null"/>.</param>
+    /// <param name="options">The options the caller gave.</param>
+    /// <param name="progress">Where progress reports go, or <see langword="null"/>.</param>
+    /// <param name="cancellationToken">A token that cancels the work.</param>
+    /// <returns>What was written.</returns>
+    private async Task<ExportResult> ExportVoxCpm2Async(
+        ModelLayerReader layers,
+        string sourceName,
+        string outputName,
+        LicenseRecord license,
+        string configJson,
+        ExportOptions options,
+        IProgress<PullProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        RequireCoreContract();
+
+        //Everything that can refuse the source without reading its weights is checked first, so that a model this
+        //route was never going to export says so before a byte is written.
+        VoxCpm2LinearFormat format = VoxCpm2Export.RequirePrecision(options);
+        VoxCpm2Config config = VoxCpm2Export.ReadConfig(configJson, sourceName);
+        ResolvedFile model = VoxCpm2Export.FindFile(
+            layers.BundleFiles, VoxCpm2Export.ModelCheckpointFileName, sourceName);
+        ResolvedFile audioVae = VoxCpm2Export.FindFile(
+            layers.BundleFiles, VoxCpm2Export.AudioVaeCheckpointFileName, sourceName);
+        var tokenizerFiles = new List<KeyValuePair<string, string>>();
+        foreach (string name in VoxCpm2Export.TokenizerFileNames)
+        {
+            ResolvedFile file = VoxCpm2Export.FindFile(layers.BundleFiles, name, sourceName);
+            tokenizerFiles.Add(new KeyValuePair<string, string>(name, file.BlobPath));
+        }
+
+        string revision = ReadConfigProperty(layers.Config, ModelConfigKeys.Revision);
+        var source = new VoxCpm2ExportSource(
+            sourceName, ReadConfigProperty(layers.Config, ModelConfigKeys.Repository), revision);
+        IReadOnlyDictionary<string, string> settings = VoxCpm2Export.SettingsFor(options, revision, format);
+
+        string work = Path.Combine(
+            Path.GetTempPath(), "codebrix-ollama-export-" + Guid.NewGuid().ToString("N"));
+        string output = Path.Combine(work, "onnx");
+
+        try
+        {
+            Directory.CreateDirectory(output);
+
+            Report(progress, "exporting");
+            OnnxExportRun run = await VoxCpm2Export.RunAsync(
+                config, model.BlobPath, audioVae.BlobPath, tokenizerFiles, output, source, format,
+                file => Report(progress, "exporting " + file), cancellationToken).ConfigureAwait(false);
+
+            Report(progress, "collecting");
+            var provenance = new DerivedProvenance(
+                sourceName, run.Tool, run.ToolVersion, settings, BundleFormatDetector.Derived, license);
+
+            Report(progress, "writing manifest");
+            IReadOnlyList<string> written = await WriteDerivedBundleAsync(
+                outputName, output, provenance, options.Overwrite, cancellationToken).ConfigureAwait(false);
+
+            Report(progress, "success");
+            return new ExportResult(outputName, written, run.Tool, run.ToolVersion, ExportRoute.VoxCpm2);
+        }
+        finally
+        {
+            TryDeleteDirectory(work);
+        }
     }
 
     /// <inheritdoc />
@@ -771,7 +927,8 @@ public sealed class ModelStore : IModelStore, IDisposable
         GgufConvert.RequireCheckpoint(layers.BundleFiles, sourceName);
         string configJson = await ReadBundleFileTextAsync(
             layers.BundleFiles, GgufConvert.ConfigFileName, cancellationToken).ConfigureAwait(false);
-        GgufConvert.RequireSupportedArchitecture(configJson, effective.Architecture, sourceName);
+        CheckpointArchitecture route = GgufConvert.RequireSupportedArchitecture(
+            configJson, effective.Architecture, sourceName);
 
         string tokenizerConfigJson = await ReadBundleFileTextAsync(
             layers.BundleFiles, GgufConvert.TokenizerConfigFileName, cancellationToken).ConfigureAwait(false);
@@ -811,8 +968,24 @@ public sealed class ModelStore : IModelStore, IDisposable
             };
 
             string file = Path.Combine(output, GgufConvert.OutputFileName);
-            ConvertResult written = await GgufConversion
-                .ConvertAsync(input, file, conversion, progress, cancellationToken).ConfigureAwait(false);
+            Modelfile modelfile;
+            ConvertResult written;
+            if (route == CheckpointArchitecture.Qwen3Tts)
+            {
+                //Two files - the backbone and its projector - stored as one model, the projector as a projector
+                //layer, so that ResolveAsync hands back ModelPath and ProjectorPaths together.
+                string projector = Path.Combine(output, GgufConvert.ProjectorFileName);
+                written = await Qwen3TtsConversion
+                    .ConvertAsync(input, file, projector, conversion, progress, cancellationToken)
+                    .ConfigureAwait(false);
+                modelfile = GgufConvert.BuildProjectorModelfile(file, projector, licenseText);
+            }
+            else
+            {
+                written = await GgufConversion
+                    .ConvertAsync(input, file, conversion, progress, cancellationToken).ConfigureAwait(false);
+                modelfile = GgufConvert.BuildModelfile(file, tokenizerConfigJson, licenseText);
+            }
 
             Report(progress, GgufConvert.CreatingStatus);
             var provenance = new DerivedProvenance(
@@ -825,7 +998,7 @@ public sealed class ModelStore : IModelStore, IDisposable
 
             await CreateAsync(
                 outputName,
-                GgufConvert.BuildModelfile(file, tokenizerConfigJson, licenseText),
+                modelfile,
                 null,
                 provenance,
                 effective.Overwrite,
@@ -833,7 +1006,8 @@ public sealed class ModelStore : IModelStore, IDisposable
 
             Report(progress, "success");
             return new ConvertResult(outputName, written.Architecture, written.TensorCount, written.OutputBytes,
-                written.SourceBytes, written.TypeWritten, written.Tool, written.ToolVersion);
+                written.SourceBytes, written.TypeWritten, written.Tool, written.ToolVersion,
+                written.ProjectorTensorCount, written.ProjectorBytes);
         }
         finally
         {

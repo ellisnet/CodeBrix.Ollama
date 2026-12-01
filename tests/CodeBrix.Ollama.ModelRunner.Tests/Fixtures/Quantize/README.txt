@@ -69,3 +69,19 @@ Only when the vendored engine commit moves, or when the conformance model itself
 is regenerated. Then rebuild the tool at the NEW tag, write all five again, and
 record the new tag and date here. If a rebuild at the SAME tag ever produces
 different bytes, that is a finding to chase - not a fixture to update.
+
+RE-MADE AT b12891 (2026-11-30) - ALL FIVE BYTE-IDENTICAL, FILES UNCHANGED
+--------------------------------------------------------------------------------
+The vendored engine moved from b10221 to tag b12891 (commit ce94c097bc2e...,
+llama-native-tools/llama.cpp/UPSTREAM.txt). The tool was rebuilt from a shallow
+clone at that tag, in a scratch folder, on the Apple Silicon Mac mini (Apple
+clang 21, cmake 4.4.5) with the same options as above plus the osx-arm64
+architecture options from llama-native-tools/linux/pins.env (with Metal OFF,
+which does not reach the quantizer), and all five types were written again with
+the same command. Every one came out BYTE-IDENTICAL to the file committed here
+(Q8_0 28,896, Q4_0 17,632, Q4_K_M 21,600, Q5_K_M 22,816, Q6_K 28,896 bytes), so
+the files were left as they are: the oracle is now b12891's tool as much as
+b10221's. ModelQuantizerTests passed against them through the b12891 osx-arm64
+native the same day. (That rebuild was on arm64, not linux-x64; the quantization
+of these five types is the engine's scalar reference code, and the byte-for-byte
+agreement with the linux-x64-made files is itself the evidence.)

@@ -154,6 +154,86 @@ public sealed class Gpt2BpeTokenizerExportTests
         export.Merges.Should().HaveCount(lines.Count(line => line.Trim().Length > 0));
     }
 
+    [Theory]
+    [InlineData("Qwen2Tokenizer", "qwen2")]
+    [InlineData("Qwen2TokenizerFast", "qwen2")]
+    [InlineData("GPT2Tokenizer", "gpt-2")]
+    [InlineData("CodeGenTokenizer", "gpt-2")]
+    public async Task LoadAsync_writes_the_pre_tokenizer_the_tokenizer_class_implements(string tokenizerClass,
+        string expected)
+    {
+        //Arrange
+        using var checkpoint = new TempCheckpointDirectory("tinyllama-123k");
+        checkpoint.WriteText("tokenizer_config.json", "{\"tokenizer_class\": \"" + tokenizerClass + "\"}");
+
+        //Act
+        TokenizerExport export = await LoadAsync(checkpoint.DirectoryPath);
+
+        //Assert
+        export.Pre.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task LoadAsync_writes_the_gpt2_pre_tokenizer_when_there_is_no_tokenizer_configuration()
+    {
+        //Arrange
+        using var checkpoint = new TempCheckpointDirectory("tinyllama-123k");
+        checkpoint.DeleteFile("tokenizer_config.json");
+
+        //Act
+        TokenizerExport export = await LoadAsync(checkpoint.DirectoryPath);
+
+        //Assert
+        export.Pre.Should().Be("gpt-2");
+    }
+
+    [Fact]
+    public async Task LoadAsync_adds_the_listed_tokens_vocab_json_does_not_hold_and_types_them_like_the_engine()
+    {
+        //Arrange - a Qwen-style checkpoint keeps its added tokens only in tokenizer_config.json, past vocab.json.
+        using var checkpoint = new TempCheckpointDirectory("tinyllamapad-124k");
+        checkpoint.WriteText("tokenizer_config.json",
+            "{\"added_tokens_decoder\": {" +
+            "\"0\": {\"content\": \"<pad>\", \"special\": true}," +
+            "\"320\": {\"content\": \"<|im_start|>\", \"special\": true, \"normalized\": false}," +
+            "\"321\": {\"content\": \"<tool_call>\", \"special\": false, \"normalized\": false}," +
+            "\"322\": {\"content\": \"<|fim_prefix|>\", \"special\": false, \"normalized\": false}}," +
+            "\"tokenizer_class\": \"Qwen2Tokenizer\"}");
+
+        //Act
+        TokenizerExport export = await LoadAsync(checkpoint.DirectoryPath);
+
+        //Assert
+        export.Tokens.Should().HaveCount(328);
+        export.Tokens[0].Should().Be("<pad>");
+        export.Tokens[320].Should().Be("<|im_start|>");
+        export.TokenTypes[320].Should().Be((int)GgufTokenType.Control);
+        export.Tokens[321].Should().Be("<tool_call>");
+        export.TokenTypes[321].Should().Be((int)GgufTokenType.UserDefined);
+        export.Tokens[322].Should().Be("<|fim_prefix|>");
+        export.TokenTypes[322].Should().Be((int)GgufTokenType.Control,
+            "an added token shaped <|...|> is control even when it is not marked special");
+        export.Tokens[323].Should().Be("[PAD323]");
+        export.TokenTypes[323].Should().Be((int)GgufTokenType.Unused);
+        export.TokenTypes[4].Should().Be((int)GgufTokenType.Normal);
+    }
+
+    [Fact]
+    public async Task LoadAsync_refuses_a_listed_token_past_the_configured_vocabulary_size()
+    {
+        //Arrange
+        using var checkpoint = new TempCheckpointDirectory("tinyllama-123k");
+        checkpoint.WriteText("tokenizer_config.json",
+            "{\"added_tokens_decoder\": {\"400\": {\"content\": \"<|late|>\", \"special\": true}}}");
+
+        //Act
+        Func<Task> act = async () => await LoadAsync(checkpoint.DirectoryPath);
+
+        //Assert
+        (await act.Should().ThrowAsync<CheckpointFormatException>()).Which.Message
+            .Should().Contain("outside the vocabulary size");
+    }
+
     private static async Task<TokenizerExport> LoadAsync(string directory,
         IReadOnlyList<string> addedSpecialTokens = null)
     {

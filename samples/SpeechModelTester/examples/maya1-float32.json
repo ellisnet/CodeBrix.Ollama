@@ -1,0 +1,19 @@
+// Maya1, live run (b): the same text, voice and seed as maya1-pcm16.json, written as 32-bit
+// float, so that the two files can be compared sample by sample.
+// Run from anywhere:
+//   SpeechModelTester samples/SpeechModelTester/examples/maya1-float32.json
+{
+  "model": "maya1",
+  "text": "Hello! This is Maya speaking from the CodeBrix speech model tester. <laugh> I hope this sounds as good to you as it does to me.",
+  "voice": "A warm, friendly female voice in her late twenties with an American accent, normal pitch, clear articulation and a relaxed, conversational pace.",
+  "allowDownload": true,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/maya1-float32.wav",
+  "wavFormat": "float32",
+  "seed": 1234,
+  // The model card's own values, written out: the same audio as leaving "generation" out.
+  "generation": {
+    "temperature": 0.4,
+    "top_p": 0.9
+  }
+}

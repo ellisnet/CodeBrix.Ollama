@@ -1,0 +1,15 @@
+// Qwen3-TTS VoiceDesign, live run (c): a second voice - an older man, deep and gravelly, slow and calm - with
+// another seed and the language left to the model ("auto"), the same text as qwen3-tts-pcm16.json.
+// Run from anywhere:
+//   SpeechModelTester samples/SpeechModelTester/examples/qwen3-tts-older-man.json
+{
+  "model": "qwen3-tts-voicedesign",
+  "text": "Hello! This is Qwen speaking from the CodeBrix speech model tester. I hope my voice sounds just the way it was described.",
+  "voice": "An older man with a deep, gravelly voice, speaking slowly and calmly.",
+  "language": "auto",
+  "allowDownload": true,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/qwen3-tts-older-man.wav",
+  "wavFormat": "pcm16",
+  "seed": 42
+}

@@ -23,19 +23,29 @@ internal sealed class TokenizerConfig
 {
     private readonly Dictionary<long, AddedToken> _addedTokens;
     private readonly Dictionary<string, string> _specialTokenContents;
+    private readonly Dictionary<string, JsonElement> _specialTokenValues;
     private readonly Dictionary<string, bool> _addSpecialTokens;
 
     private TokenizerConfig(Dictionary<long, AddedToken> addedTokens,
-        Dictionary<string, string> specialTokenContents, Dictionary<string, bool> addSpecialTokens,
-        string tokenizerClass, string chatTemplate, bool? addPrefixSpace)
+        Dictionary<string, string> specialTokenContents, Dictionary<string, JsonElement> specialTokenValues,
+        Dictionary<string, bool> addSpecialTokens, string tokenizerClass, string chatTemplate,
+        bool? addPrefixSpace, bool hasEntries)
     {
         _addedTokens = addedTokens;
         _specialTokenContents = specialTokenContents;
+        _specialTokenValues = specialTokenValues;
         _addSpecialTokens = addSpecialTokens;
         TokenizerClass = tokenizerClass;
         ChatTemplate = chatTemplate;
         AddPrefixSpace = addPrefixSpace;
+        HasEntries = hasEntries;
     }
+
+    /// <summary>
+    /// Whether the file holds anything at all. The engine's converter treats a configuration with no entries as
+    /// it treats a missing one, on the road that reads a <c>tokenizer.json</c>.
+    /// </summary>
+    internal bool HasEntries { get; }
 
     /// <summary>The class the publisher says the tokenizer is, or <see langword="null"/>.</summary>
     internal string TokenizerClass { get; }
@@ -45,6 +55,12 @@ internal sealed class TokenizerConfig
 
     /// <summary>Whether a space is put in front of the text, when the file says so.</summary>
     internal bool? AddPrefixSpace { get; }
+
+    /// <summary>
+    /// Whether decoding cleans up the spaces before punctuation (<c>clean_up_tokenization_spaces</c>), when the
+    /// file says so with a boolean.
+    /// </summary>
+    internal bool? CleanUpTokenizationSpaces { get; private set; }
 
     /// <summary>The added-token table, keyed by identifier.</summary>
     internal IReadOnlyDictionary<long, AddedToken> AddedTokens
@@ -76,10 +92,13 @@ internal sealed class TokenizerConfig
     {
         var addedTokens = new Dictionary<long, AddedToken>();
         var specialTokenContents = new Dictionary<string, string>(StringComparer.Ordinal);
+        var specialTokenValues = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         var addSpecialTokens = new Dictionary<string, bool>(StringComparer.Ordinal);
         string tokenizerClass = null;
         string chatTemplate = null;
         bool? addPrefixSpace = null;
+        bool? cleanUpTokenizationSpaces = null;
+        bool hasEntries;
 
         try
         {
@@ -91,6 +110,11 @@ internal sealed class TokenizerConfig
                 }
 
                 JsonElement root = document.RootElement;
+                using (JsonElement.ObjectEnumerator properties = root.EnumerateObject())
+                {
+                    hasEntries = properties.MoveNext();
+                }
+
                 if (root.TryGetProperty("tokenizer_class", out JsonElement classElement)
                     && classElement.ValueKind == JsonValueKind.String)
                 {
@@ -108,6 +132,13 @@ internal sealed class TokenizerConfig
                         || prefixElement.ValueKind == JsonValueKind.False))
                 {
                     addPrefixSpace = prefixElement.ValueKind == JsonValueKind.True;
+                }
+
+                if (root.TryGetProperty("clean_up_tokenization_spaces", out JsonElement cleanElement)
+                    && (cleanElement.ValueKind == JsonValueKind.True
+                        || cleanElement.ValueKind == JsonValueKind.False))
+                {
+                    cleanUpTokenizationSpaces = cleanElement.ValueKind == JsonValueKind.True;
                 }
 
                 if (root.TryGetProperty("added_tokens_decoder", out JsonElement decoderElement)
@@ -131,6 +162,11 @@ internal sealed class TokenizerConfig
                         continue;
                     }
 
+                    if (tokenElement.ValueKind != JsonValueKind.Null)
+                    {
+                        specialTokenValues[kind] = tokenElement.Clone();
+                    }
+
                     string tokenContent = ReadTokenContent(tokenElement);
                     if (tokenContent != null)
                     {
@@ -144,8 +180,23 @@ internal sealed class TokenizerConfig
             throw new CheckpointFormatException("The file \"" + path + "\" is not valid JSON.", exception);
         }
 
-        return new TokenizerConfig(addedTokens, specialTokenContents, addSpecialTokens, tokenizerClass,
-            chatTemplate, addPrefixSpace);
+        return new TokenizerConfig(addedTokens, specialTokenContents, specialTokenValues, addSpecialTokens,
+            tokenizerClass, chatTemplate, addPrefixSpace, hasEntries)
+        {
+            CleanUpTokenizationSpaces = cleanUpTokenizationSpaces
+        };
+    }
+
+    /// <summary>
+    /// Gets the value the file gives one kind of special token - <c>bos_token</c>, for example - exactly as it
+    /// is written: a string, or an object carrying the token's content.
+    /// </summary>
+    /// <param name="kind">The kind, for example <c>bos</c>.</param>
+    /// <param name="value">Receives the value.</param>
+    /// <returns><see langword="true"/> when the file gives the kind a value that is not null.</returns>
+    internal bool TryGetSpecialTokenValue(string kind, out JsonElement value)
+    {
+        return _specialTokenValues.TryGetValue(kind, out value);
     }
 
     /// <summary>Gets the <c>add_&lt;kind&gt;_token</c> flag for one kind of special token.</summary>

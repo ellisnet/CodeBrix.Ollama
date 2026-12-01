@@ -54,7 +54,27 @@ internal sealed class PyTorchZipReader : ICheckpointReader
     /// <param name="path">The file to open.</param>
     /// <param name="cancellationToken">A token that cancels the read.</param>
     /// <returns>The reader.</returns>
-    internal static async Task<PyTorchZipReader> OpenAsync(string path, CancellationToken cancellationToken)
+    internal static Task<PyTorchZipReader> OpenAsync(string path, CancellationToken cancellationToken)
+        => OpenAsync(path, null, cancellationToken);
+
+    /// <summary>
+    /// Opens a PyTorch zip checkpoint whose state dictionary may sit one level down, under
+    /// <paramref name="stateDictionaryKey"/> of a top-level dictionary - the <c>{"state_dict": ..., ...}</c> shape a
+    /// training checkpoint is saved in, which its loader reads with <c>checkpoint.get("state_dict", checkpoint)</c>.
+    /// </summary>
+    /// <remarks>
+    /// When the top-level dictionary holds the key, the dictionary under it is the state dictionary and every OTHER
+    /// entry of the top level must hold no tensor and no storage at any depth - plain metadata such as
+    /// <c>{"kwargs": {"sample_rate": 16000}}</c> - which is then dropped; a tensor outside the state dictionary is
+    /// refused rather than ignored. When the top level does not hold the key, it is read as the state dictionary
+    /// itself, exactly as the one-argument overload reads it.
+    /// </remarks>
+    /// <param name="path">The file to open.</param>
+    /// <param name="stateDictionaryKey">The key to look under, or <see langword="null"/> for the top level only.</param>
+    /// <param name="cancellationToken">A token that cancels the read.</param>
+    /// <returns>The reader.</returns>
+    internal static async Task<PyTorchZipReader> OpenAsync(string path, string stateDictionaryKey,
+        CancellationToken cancellationToken)
     {
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16,
             FileOptions.Asynchronous | FileOptions.RandomAccess);
@@ -73,7 +93,7 @@ internal sealed class PyTorchZipReader : ICheckpointReader
 
         try
         {
-            return await ReadAsync(path, archive, cancellationToken).ConfigureAwait(false);
+            return await ReadAsync(path, archive, stateDictionaryKey, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -127,7 +147,7 @@ internal sealed class PyTorchZipReader : ICheckpointReader
         _archive.Dispose();
     }
 
-    private static async Task<PyTorchZipReader> ReadAsync(string path, ZipArchive archive,
+    private static async Task<PyTorchZipReader> ReadAsync(string path, ZipArchive archive, string stateDictionaryKey,
         CancellationToken cancellationToken)
     {
         ZipArchiveEntry pickleEntry = FindPickle(path, archive);
@@ -149,6 +169,11 @@ internal sealed class PyTorchZipReader : ICheckpointReader
 
         object root = RestrictedUnpickler.Load(pickle);
         var state = root as OrderedDictionary<string, object>;
+        if (state != null && stateDictionaryKey != null && state.TryGetValue(stateDictionaryKey, out object nested))
+        {
+            state = SelectNestedState(path, state, stateDictionaryKey, nested);
+        }
+
         if (state == null)
         {
             throw new CheckpointFormatException("The pickle in \"" + path + "\" does not describe a dictionary " +
@@ -220,6 +245,76 @@ internal sealed class PyTorchZipReader : ICheckpointReader
         }
 
         return descriptor;
+    }
+
+    private static OrderedDictionary<string, object> SelectNestedState(string path,
+        OrderedDictionary<string, object> root, string key, object nested)
+    {
+        var state = nested as OrderedDictionary<string, object>;
+        if (state == null)
+        {
+            throw new CheckpointFormatException("The pickle in \"" + path + "\" maps \"" + key + "\" on to " +
+                "something that is not a dictionary, so it holds no state dictionary under that key.");
+        }
+
+        foreach (KeyValuePair<string, object> entry in root)
+        {
+            if (!string.Equals(entry.Key, key, StringComparison.Ordinal) && HoldsTensor(entry.Value, 0))
+            {
+                throw new CheckpointFormatException("The pickle in \"" + path + "\" holds a tensor under \"" +
+                    entry.Key + "\", outside its state dictionary \"" + key + "\"; it is refused rather than " +
+                    "ignored.");
+            }
+        }
+
+        return state;
+    }
+
+    private static bool HoldsTensor(object value, int depth)
+    {
+        if (depth > 64)
+        {
+            return true;
+        }
+
+        switch (value)
+        {
+            case PickleTensor:
+            case PickleStorage:
+                return true;
+            case OrderedDictionary<string, object> dictionary:
+                foreach (KeyValuePair<string, object> entry in dictionary)
+                {
+                    if (HoldsTensor(entry.Value, depth + 1))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            case List<object> list:
+                foreach (object item in list)
+                {
+                    if (HoldsTensor(item, depth + 1))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            case object[] tuple:
+                foreach (object item in tuple)
+                {
+                    if (HoldsTensor(item, depth + 1))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            default:
+                return false;
+        }
     }
 
     private static ZipArchiveEntry FindPickle(string path, ZipArchive archive)

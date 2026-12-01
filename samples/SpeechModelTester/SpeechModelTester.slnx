@@ -1,0 +1,16 @@
+<Solution>
+  <!-- SpeechModelTester.slnx
+       A console application that tests text-to-speech models end to end: it obtains a model's original
+       files through CodeBrix.Ollama.ModelManager, runs the one-time setup, generates speech through
+       CodeBrix.Ollama.ModelRunner and writes a WAV file. See README.txt beside this file. -->
+  <Project Path="src/SpeechModelTester/SpeechModelTester.csproj" />
+  <Folder Name="/Libraries/">
+    <Project Path="src/libs/SpeechModelTester.ModelManagement/SpeechModelTester.ModelManagement.csproj" />
+    <Project Path="src/libs/SpeechModelTester.ModelRunning/SpeechModelTester.ModelRunning.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/SpeechModelTester.Tests/SpeechModelTester.Tests.csproj" />
+    <Project Path="tests/libs/SpeechModelTester.ModelManagement.Tests/SpeechModelTester.ModelManagement.Tests.csproj" />
+    <Project Path="tests/libs/SpeechModelTester.ModelRunning.Tests/SpeechModelTester.ModelRunning.Tests.csproj" />
+  </Folder>
+</Solution>

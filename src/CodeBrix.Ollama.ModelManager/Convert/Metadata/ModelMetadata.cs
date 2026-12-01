@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
-namespace CodeBrix.Ollama.ModelManager; //was previously: gguf-py/gguf/metadata.py@b10221;
+namespace CodeBrix.Ollama.ModelManager; //was previously: gguf-py/gguf/metadata.py@b10221, gguf-py/gguf/metadata.py@b12891;
 
 /// <summary>
 /// The <c>general.*</c> metadata a conversion records: who made the model, what it is called, what size it is
@@ -22,6 +26,45 @@ namespace CodeBrix.Ollama.ModelManager; //was previously: gguf-py/gguf/metadata.
 /// </remarks>
 internal sealed class ModelMetadata
 {
+    /// <summary>The file the recommended sampler settings are read from.</summary>
+    internal const string GenerationConfigFileName = "generation_config.json";
+
+    /// <summary>The recommended sampler sequence, or <see langword="null"/>.</summary>
+    internal string SamplingSequence { get; set; }
+
+    /// <summary>The recommended top-k, or <see langword="null"/>.</summary>
+    internal int? SamplingTopK { get; set; }
+
+    /// <summary>The recommended top-p, or <see langword="null"/>.</summary>
+    internal float? SamplingTopP { get; set; }
+
+    /// <summary>The recommended min-p, or <see langword="null"/>.</summary>
+    internal float? SamplingMinP { get; set; }
+
+    /// <summary>The recommended XTC probability, or <see langword="null"/>.</summary>
+    internal float? SamplingXtcProbability { get; set; }
+
+    /// <summary>The recommended XTC threshold, or <see langword="null"/>.</summary>
+    internal float? SamplingXtcThreshold { get; set; }
+
+    /// <summary>The recommended temperature, or <see langword="null"/>.</summary>
+    internal float? SamplingTemp { get; set; }
+
+    /// <summary>The recommended repetition-penalty window, or <see langword="null"/>.</summary>
+    internal int? SamplingPenaltyLastN { get; set; }
+
+    /// <summary>The recommended repetition penalty, or <see langword="null"/>.</summary>
+    internal float? SamplingPenaltyRepeat { get; set; }
+
+    /// <summary>The recommended mirostat mode, or <see langword="null"/>.</summary>
+    internal int? SamplingMirostat { get; set; }
+
+    /// <summary>The recommended mirostat tau, or <see langword="null"/>.</summary>
+    internal float? SamplingMirostatTau { get; set; }
+
+    /// <summary>The recommended mirostat eta, or <see langword="null"/>.</summary>
+    internal float? SamplingMirostatEta { get; set; }
+
     /// <summary>The model's display name.</summary>
     internal string Name { get; set; }
 
@@ -92,10 +135,76 @@ internal sealed class ModelMetadata
         return metadata;
     }
 
+    /// <summary>
+    /// Reads the recommended sampler settings out of a checkpoint's <c>generation_config.json</c>, the way the
+    /// engine's newer converter does. A file that is absent, or is not a JSON object, sets nothing.
+    /// </summary>
+    /// <param name="directory">The checkpoint directory.</param>
+    /// <param name="cancellationToken">A token that cancels the read.</param>
+    /// <returns>A task that completes when the settings have been read.</returns>
+    /// <remarks>
+    /// Only a road that ports a version of the engine's converter that writes the <c>general.sampling.*</c> keys
+    /// calls this; the llama road ports one that predates them and leaves them unset, so its output is unchanged.
+    /// A value of the wrong JSON kind is skipped rather than written, where the engine's converter would stop
+    /// with an error writing it.
+    /// </remarks>
+    internal async Task ApplyGenerationConfigAsync(string directory, CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(directory, GenerationConfigFileName);
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        byte[] content = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(content);
+        }
+        catch (JsonException)
+        {
+            // Not every model has a valid generation configuration, and the engine's converter reads one that
+            // does not parse as no settings at all.
+            return;
+        }
+
+        using (document)
+        {
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            if (root.TryGetProperty("sequence", out JsonElement sequence) && sequence.ValueKind == JsonValueKind.String)
+            {
+                SamplingSequence = sequence.GetString();
+            }
+
+            SamplingTopK = ReadInt32(root, "top_k") ?? SamplingTopK;
+            SamplingTopP = ReadSingle(root, "top_p") ?? SamplingTopP;
+            SamplingMinP = ReadSingle(root, "min_p") ?? SamplingMinP;
+            SamplingXtcProbability = ReadSingle(root, "xtc_probability") ?? SamplingXtcProbability;
+            SamplingXtcThreshold = ReadSingle(root, "xtc_threshold") ?? SamplingXtcThreshold;
+            SamplingTemp = ReadSingle(root, "temperature") ?? SamplingTemp;
+            SamplingPenaltyLastN = ReadInt32(root, "penalty_last_n") ?? SamplingPenaltyLastN;
+
+            // The engine's own name wins when both are present, even when its value is null.
+            SamplingPenaltyRepeat = root.TryGetProperty("penalty_repeat", out _)
+                ? ReadSingle(root, "penalty_repeat") ?? SamplingPenaltyRepeat
+                : ReadSingle(root, "repetition_penalty") ?? SamplingPenaltyRepeat;
+            SamplingMirostat = ReadInt32(root, "mirostat") ?? SamplingMirostat;
+            SamplingMirostatTau = ReadSingle(root, "mirostat_tau") ?? SamplingMirostatTau;
+            SamplingMirostatEta = ReadSingle(root, "mirostat_eta") ?? SamplingMirostatEta;
+        }
+    }
+
     /// <summary>Writes the metadata, in the order the inference engine's converter writes it.</summary>
     /// <param name="writer">The file being built.</param>
     internal void WriteTo(GgufWriter writer)
     {
+        WriteSamplingTo(writer);
         writer.AddString("general.name", Name);
         writer.AddString("general.author", Author);
         writer.AddString("general.version", Version);
@@ -121,6 +230,57 @@ internal sealed class ModelMetadata
         {
             writer.AddArray("general.languages", GgufValueType.String, Languages.ToArray());
         }
+    }
+
+    private void WriteSamplingTo(GgufWriter writer)
+    {
+        writer.AddString("general.sampling.sequence", SamplingSequence);
+        if (SamplingTopK.HasValue)
+        {
+            writer.AddInt32("general.sampling.top_k", SamplingTopK.Value);
+        }
+
+        AddSingle(writer, "general.sampling.top_p", SamplingTopP);
+        AddSingle(writer, "general.sampling.min_p", SamplingMinP);
+        AddSingle(writer, "general.sampling.xtc_probability", SamplingXtcProbability);
+        AddSingle(writer, "general.sampling.xtc_threshold", SamplingXtcThreshold);
+        AddSingle(writer, "general.sampling.temp", SamplingTemp);
+        if (SamplingPenaltyLastN.HasValue)
+        {
+            writer.AddInt32("general.sampling.penalty_last_n", SamplingPenaltyLastN.Value);
+        }
+
+        AddSingle(writer, "general.sampling.penalty_repeat", SamplingPenaltyRepeat);
+        if (SamplingMirostat.HasValue)
+        {
+            writer.AddInt32("general.sampling.mirostat", SamplingMirostat.Value);
+        }
+
+        AddSingle(writer, "general.sampling.mirostat_tau", SamplingMirostatTau);
+        AddSingle(writer, "general.sampling.mirostat_eta", SamplingMirostatEta);
+    }
+
+    private static void AddSingle(GgufWriter writer, string key, float? value)
+    {
+        if (value.HasValue)
+        {
+            writer.AddFloat32(key, value.Value);
+        }
+    }
+
+    private static int? ReadInt32(JsonElement root, string key)
+    {
+        return root.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt32(out int number)
+                ? number
+                : null;
+    }
+
+    private static float? ReadSingle(JsonElement root, string key)
+    {
+        return root.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.Number
+            ? (float)value.GetDouble()
+            : null;
     }
 
     private void ApplyModelCard(ModelCard card)

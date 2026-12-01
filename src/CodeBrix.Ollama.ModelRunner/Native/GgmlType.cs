@@ -112,6 +112,9 @@ internal enum GgmlType : int
     /// <summary>Q2_0.</summary>
     Q2_0 = 42,
 
+    /// <summary>8-bit float, E4M3 (four exponent bits, three mantissa bits).</summary>
+    F8E4M3 = 43,
+
     /// <summary>The number of defined types; not a type itself.</summary>
-    Count = 43,
+    Count = 44,
 }

@@ -1,11 +1,13 @@
 /* exports-linux.map - GNU ld / lld version script for libcodebrix_llama.so.
  * Only the public C API is exported; every other symbol (upstream's internal C++ and the
- * statically linked libstdc++/libgcc) is local to the library. */
+ * statically linked libstdc++/libgcc) is local to the library. mtmd_* is libmtmd's C API
+ * (mtmd.h and mtmd-helper.h); its C++-only entry point is name-mangled and so not matched. */
 {
     global:
         llama_*;
         ggml_*;
         gguf_*;
+        mtmd_*;
         codebrix_llama_*;
     local:
         *;

@@ -32,7 +32,19 @@
 #
 #   A hand-run configure works too (LLAMA_SOURCE_DIR may point straight at ../llama.cpp for an
 #   experiment), but the settings that the gate depends on are FORCED below so they cannot be
-#   forgotten: static archives, PIC, no OpenMP, no KleidiAI download, no HTTP client.
+#   forgotten: static archives, PIC, no OpenMP (and no OpenMP download), no KleidiAI download,
+#   no HTTP client, libmtmd built, mtmd's ffmpeg video helper left out.
+#
+# LIBMTMD (from 2026-11-30)
+#   The library also carries upstream's libmtmd (tools/mtmd): multimodal input - images and audio
+#   turned into embeddings - and audio OUTPUT, i.e. text-to-speech such as Qwen3-TTS. Its public C
+#   API (mtmd.h, mtmd-helper.h; every function is mtmd_* or mtmd_helper_*) is exported beside
+#   llama_* / ggml_* / gguf_*. It is built through upstream's own switch for exactly this case,
+#   LLAMA_BUILD_MTMD ("build tools/mtmd library standalone" - the rest of tools/ and common/ are
+#   neither vendored nor built), and folded in whole-archive like everything else. It needs the
+#   header-only vendor/ libraries (miniaudio, stb_image, sheredom) and the small static
+#   vendor-hash archive (xxhash, sha1, sha256); all of them are in the vendored snapshot, and
+#   none of their symbols is exported.
 # ==============================================================================================
 
 cmake_minimum_required(VERSION 3.24)   # $<LINK_LIBRARY:WHOLE_ARCHIVE,...> arrived in 3.24
@@ -70,6 +82,7 @@ endif()
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "codebrix_llama: llama and ggml are built as static archives and folded into one shared library" FORCE)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(GGML_OPENMP OFF CACHE BOOL "codebrix_llama: no OpenMP - it would add a libgomp/vcomp dependency" FORCE)
+set(GGML_OPENMP_FETCH OFF CACHE BOOL "codebrix_llama: ON would make CMake download LLVM's OpenMP installer from GitHub" FORCE)
 set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "codebrix_llama: ON would make CMake download KleidiAI from GitHub" FORCE)
 set(GGML_BACKEND_DL OFF CACHE BOOL "codebrix_llama: backends are compiled in" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "codebrix_llama: no HTTPS client" FORCE)
@@ -82,6 +95,14 @@ set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+# libmtmd, without the rest of tools/ (see LIBMTMD above). MTMD_VIDEO is upstream's ffmpeg video
+# helper: it would compile mtmd-helper-video-ffmpeg.cpp, which SPAWNS an ffmpeg/ffprobe binary found
+# on PATH to decode video. A library loaded into someone else's process must not start programs it
+# finds on PATH, and video input is not what this package uses libmtmd for, so it is left out; the
+# mtmd_helper_video_* entry points still exist and simply report that no decoder is available
+# unless the caller supplies its own (mtmd_helper_video_decoder).
+set(LLAMA_BUILD_MTMD ON CACHE BOOL "codebrix_llama: build libmtmd (tools/mtmd) and fold it into the library" FORCE)
+set(MTMD_VIDEO OFF CACHE BOOL "codebrix_llama: no ffmpeg subprocess video helper" FORCE)
 set(LLAMA_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
 set(GGML_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
 if (NOT CMAKE_BUILD_TYPE)
@@ -134,13 +155,21 @@ endif()
 
 # ----------------------------------------------------------------------------------------------
 # The vendored tree, as a subdirectory. EXCLUDE_FROM_ALL so only what codebrix_llama pulls in
-# gets built. Its targets are the static archives: llama, ggml, ggml-base, ggml-cpu, and the
-# optional ggml-blas / ggml-metal on macOS.
+# gets built. Its targets are the static archives: mtmd, llama, ggml, ggml-base, ggml-cpu, and
+# the optional ggml-blas / ggml-metal on macOS. (vendor-hash, the one static archive mtmd links
+# privately, comes in as an ordinary link dependency of mtmd - only the objects mtmd references
+# are pulled from it, and none of its symbols is exported.)
 # ----------------------------------------------------------------------------------------------
 add_subdirectory("${LLAMA_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/llama.cpp" EXCLUDE_FROM_ALL)
 
+if (NOT TARGET mtmd)
+    message(FATAL_ERROR
+        "codebrix_llama: the vendored tree did not define the mtmd target. LLAMA_BUILD_MTMD is forced ON above; "
+        "check that llama.cpp/tools/mtmd/ is present in the vendored snapshot (see llama.cpp/UPSTREAM.txt).")
+endif()
+
 set(_codebrix_llama_archives "")
-foreach (_t IN ITEMS llama ggml ggml-base ggml-cpu ggml-blas ggml-metal)
+foreach (_t IN ITEMS mtmd llama ggml ggml-base ggml-cpu ggml-blas ggml-metal)
     if (TARGET ${_t})
         list(APPEND _codebrix_llama_archives ${_t})
     endif()

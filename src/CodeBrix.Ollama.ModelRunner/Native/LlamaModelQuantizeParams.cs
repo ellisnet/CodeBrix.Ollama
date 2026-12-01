@@ -49,4 +49,34 @@ internal unsafe struct LlamaModelQuantizeParams
 
     /// <summary>The indices of layers to drop, or null.</summary>
     public int* PruneLayers;
+
+    /// <summary>The most bytes of tensor rows held in memory at once; 0 means the engine's default (8 GiB).</summary>
+    public nuint MaxBufSize;
+
+    /// <summary>Activation data for the target-size search, or null.</summary>
+    public LlamaModelImatrixData* Activations;
+
+    /// <summary>Statistics data for the target-size search, or null.</summary>
+    public LlamaModelImatrixData* Statistics;
+
+    /// <summary>The names of the statistics' columns, or null.</summary>
+    public byte** StatsSchema;
+
+    /// <summary>The bits per weight to aim for.</summary>
+    public float TargetBpw;
+
+    /// <summary>The file size, in bytes, to aim for.</summary>
+    public long TargetSize;
+
+    /// <summary>The path of the bits-per-weight state file, or null.</summary>
+    public byte* StateFile;
+
+    /// <summary>The tensor types the target-size search must not choose, or null.</summary>
+    public GgmlType* TargetExclude;
+
+    /// <summary>Returning non-zero from this aborts the quantization; null disables it.</summary>
+    public delegate* unmanaged[Cdecl]<void*, byte> AbortCallback;
+
+    /// <summary>The context pointer handed back to <see cref="AbortCallback"/>.</summary>
+    public void* AbortCallbackData;
 }

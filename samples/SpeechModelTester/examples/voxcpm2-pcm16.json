@@ -1,0 +1,14 @@
+// VoxCPM2, live run (f): "allowDownload" is true, so a fresh store downloads the pinned repository (about
+// 5.0 GB) and runs the one-time setup (the int8 ONNX export, about 3.3 GB) before it speaks. VoxCPM2 runs about
+// twenty times slower than real time, so the text is one short sentence. Run from anywhere:
+//   SpeechModelTester samples/SpeechModelTester/examples/voxcpm2-pcm16.json
+{
+  "model": "voxcpm2",
+  "text": "Hello! This is VoxCPM speaking from the CodeBrix speech model tester.",
+  "voice": "A young woman with a gentle, sweet and cheerful voice",
+  "allowDownload": true,
+  "modelStore": "/Volumes/VideoWork/CodeBrix_Ollama_Models",
+  "output": "../output/voxcpm2-pcm16.wav",
+  "wavFormat": "pcm16",
+  "seed": 1234
+}
