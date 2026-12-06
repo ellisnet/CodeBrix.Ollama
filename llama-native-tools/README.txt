@@ -119,42 +119,31 @@ WHICH README TO READ
 Each one lists the tools to install on that machine, with the exact command,
 and nothing else is needed.
 
-  >>> STATUS 2026-11-30, UPDATED 2026-12-05 - RELEASE BLOCKER: THE SEVEN SHIPPED
-      NATIVES ARE AT TWO DIFFERENT llama.cpp COMMITS, AND TWO OF THEM (THE
-      WINDOWS PAIR) ARE STILL OUT OF STEP WITH THE MANAGED BINDING. The
-      history of how it got here follows.
+  >>> STATUS 2026-12-05: ALL SEVEN SHIPPED NATIVES ARE AT b12891 (commit
+      ce94c097, with libmtmd - llama.cpp/UPSTREAM.txt) AND CARRY BOTH PATCHES
+      IN patches/. The re-vendor that began on 2026-11-30 is closed, and with
+      it the release blocker this block used to carry: osx-arm64 and osx-x64
+      were rebuilt and re-adopted on 2026-12-01, linux-x64, linux-arm64 and
+      linux-riscv64 on 2026-12-05, and the two Windows slices the same day.
+      Every file in the package's runtimes/ tree now names ce94c097, which is
+      what the binding's loader checks, and BUILD-PROVENANCE.txt is current for
+      all seven.
 
-      The vendored snapshot moved from b10221 to b12891 (commit ce94c097, with
-      libmtmd for text-to-speech - llama.cpp/UPSTREAM.txt) and the managed
-      binding in CodeBrix.Ollama.ModelRunner moved with it (six mirrored
-      structures - five of them larger - and two sampler signatures changed).
-      Only the two macOS
-      slices were rebuilt: osx-arm64 and osx-x64, both built on the Apple
-      Silicon Mac mini, full gate passed, adopted. The FIVE OTHERS -
-      linux-x64, linux-arm64, linux-riscv64, win-x64, win-arm64 - ARE STILL
-      THE b10221 BUILDS. The binding's loader refuses a native whose build
-      record does not name commit ce94c097, so on those five RIDs ModelRunner
-      now fails at load with a NativeLibraryException (by design: the
-      alternative is reading b12891-layout structures with a b10221 library).
-
-      DO NOT PUBLISH A ModelRunner PACKAGE until all five are rebuilt from this
-      snapshot with linux/build.sh and windows\build-win-*.ps1, gated, adopted
-      and recorded in BUILD-PROVENANCE.txt (the scripts were updated for
-      libmtmd on 2026-11-30 but have NOT been run at b12891). When they are,
-      replace this block with the usual status.
-
-      2026-12-01: both macOS slices were rebuilt from the same snapshot WITH
-      the two patches now in patches/ (for the Qwen3-TTS driver), gated and
-      re-adopted. The five rebuilds above will apply the same two patches -
-      every platform's script applies everything in patches/ - and the shared
-      smoke test now requires the two entry points patch 001 exports.
-
-      2026-12-05: the three Linux slices (linux-x64, linux-arm64,
-      linux-riscv64) were rebuilt from the b12891 snapshot with both patches
-      on the x86_64 laptop (linux-x64 native, the other two under qemu-user),
-      gated and adopted - BUILD-PROVENANCE.txt. TWO REMAIN OUT OF STEP:
-      win-x64 and win-arm64, to be built with windows\build-win-*.ps1. The
-      publishing rule above still holds until they are in. <<<
+      TWO THINGS FROM THE WINDOWS RUNS ARE WORTH KNOWING. First, the win-x64
+      build needed one fix, and it was in the WRAPPER, not in the Windows
+      scripts: vendor-hash, the small archive libmtmd links privately and the
+      one target the wrapper does not fold in whole-archive, compiled with the
+      DYNAMIC CRT, and the link failed with LNK2038 / LNK1319. The wrapper now
+      sets the CMAKE_MSVC_RUNTIME_LIBRARY variable before the vendored tree is
+      added, so every target that tree defines gets the static CRT whether this
+      repository names it or not. The second run passed the whole gate.
+      Second, win-arm64 was CROSS-BUILT again on the x64 machine, so its three
+      executing checks (smoke test, model regeneration, conformance) are again
+      UNRUN: it is the one binary in the package that has never been executed,
+      adopted on the standing of Jeremy's 2026-09-15 decision. Finish its gate
+      with output/staging/win-arm64/win-arm64-gate.zip, or better replace it
+      with a native ARM64 build, when such a machine is at hand
+      (windows/README.txt). <<<
 
   >>> STATUS 2026-09-15 (history; superseded by the block above for everything
       that concerns which commit each RID is at): ALL SEVEN slices are built and adopted - six with the

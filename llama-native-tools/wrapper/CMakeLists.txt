@@ -154,6 +154,27 @@ if (APPLE)
 endif()
 
 # ----------------------------------------------------------------------------------------------
+# Windows: the STATIC CRT, set as a VARIABLE here - BEFORE the vendored tree is added - so that
+# EVERY target that tree defines is created with it, not only the archives folded in
+# whole-archive below. Those also get the property set on them one by one (the WIN32 block
+# further down), which is all this build did until 2026-12-06; at b12891 that stopped being
+# enough. libmtmd links a small private archive, vendor-hash (xxhash, sha1, sha256), which is
+# deliberately NOT in the whole-archive list - only the objects mtmd references are wanted - so
+# nothing set its runtime library, it compiled /MD, and the first b12891 win-x64 link failed:
+#   vendor-hash.lib(hash.cpp.obj) : error LNK2038: mismatch detected for 'RuntimeLibrary':
+#   value 'MD_DynamicRelease' doesn't match value 'MT_StaticRelease' in mtmd.lib(...)
+#   codebrix_llama.dll : fatal error LNK1319: 1 mismatches detected
+# CMP0091 is NEW here (cmake_minimum_required 3.24), so this variable initialises
+# MSVC_RUNTIME_LIBRARY on every target created after it, named in this file or not - which is
+# also why a private archive upstream adds in some future snapshot needs no change here. The
+# per-target loop below is left in place: it is what the gate's troubleshooting notes point at,
+# and setting the same value twice costs nothing.
+# ----------------------------------------------------------------------------------------------
+if (MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+# ----------------------------------------------------------------------------------------------
 # The vendored tree, as a subdirectory. EXCLUDE_FROM_ALL so only what codebrix_llama pulls in
 # gets built. Its targets are the static archives: mtmd, llama, ggml, ggml-base, ggml-cpu, and
 # the optional ggml-blas / ggml-metal on macOS. (vendor-hash, the one static archive mtmd links

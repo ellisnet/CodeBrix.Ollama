@@ -3750,19 +3750,15 @@ GpuLayers has nothing to offload to except on Apple Silicon. On Metal, THE
 FIRST LOAD IN A PROCESS COMPILES THE ENGINE'S SHADERS (some thirty groups of
 them), so it is noticeably slower than the loads after it.
 
-*** THIS SOURCE TREE, AS OF 2026-12-05: THE WINDOWS NATIVES ARE OUT OF STEP.
-*** The two macOS libraries (osx-arm64, osx-x64) and the three Linux libraries
-(linux-x64, linux-arm64, linux-riscv64) have been rebuilt at b12891, with
-libmtmd and both patches. The two Windows libraries (win-x64, win-arm64) are
-still the b10221 builds, and the check described below REFUSES them: on those
-platforms every GGUF load -- ModelRunner.LoadAsync, ProbeAsync, QuantizeAsync,
-and the Maya1 and Qwen3-TTS speech models -- fails with a
-NativeLibraryException saying that the library's build record does not name
-commit ce94c097. The ONNX road, VoxCPM2 included, never loads the native and is
-unaffected. NO PACKAGE MAY BE PUBLISHED FROM THIS TREE until those two have
-been rebuilt from the b12891 snapshot WITH THE PATCHES, gated and adopted;
-MAINTAINER-README.txt carries the checklist. This paragraph is removed when
-that is done.
+ALL SEVEN LIBRARIES ARE BUILT FROM b12891, with libmtmd and both patches: the
+two macOS ones and the three Linux ones, and the two Windows ones from
+2026-12-05, which closed the mismatch this paragraph used to warn about. The
+build-record check described below passes on every one of them, so the GGUF
+road -- ModelRunner.LoadAsync, ProbeAsync, QuantizeAsync, and the Maya1 and
+Qwen3-TTS speech models -- loads everywhere again. One caveat worth knowing as
+a consumer: the win-arm64 library is cross-compiled on an x64 machine and has
+never been executed by its builders, so on ARM64 Windows you are the first to
+run it; if it misbehaves, say so, because the answer is a native ARM64 rebuild.
 
 WHERE IT IS FOUND, in this order, under both AppContext.BaseDirectory and the
 directory the managed assembly sits in:

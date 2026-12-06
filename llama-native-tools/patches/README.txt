@@ -24,13 +24,15 @@ can be dropped.
       dropped it ("TODO: handle this on graph"), so every acoustic code was
       drawn at 1.0.
 
-Both are applied by every platform's build. On 2026-12-01 they were applied and
-gated on osx-arm64 and osx-x64, and on 2026-12-05 on linux-x64, linux-arm64
-and linux-riscv64 (../BUILD-PROVENANCE.txt). The two Windows RIDs, still at
-b10221 and out of step, will apply them when they are rebuilt at b12891; the shared smoke test (../smoke-test.c) requires the two
-exported getters, so a build without patch 001 fails its gate. Before this, all
-seven RIDs were built from the b10221 snapshot (2026-09-15) and both macOS
-slices from the b12891 snapshot (2026-11-30) without any patch.
+Both are applied by every platform's build. On 2026-12-01 they were applied
+and gated on osx-arm64 and osx-x64, and on 2026-12-05 on linux-x64,
+linux-arm64, linux-riscv64, win-x64 and win-arm64 - so every one of the seven
+shipped natives carries both patches (../BUILD-PROVENANCE.txt; win-arm64 is a
+cross build whose executing checks are unrun, as its entry there says). The
+shared smoke test (../smoke-test.c) requires the two exported getters, so a
+build without patch 001 fails its gate. Before this, all seven RIDs were built
+from the b10221 snapshot (2026-09-15) and both macOS slices from the b12891
+snapshot (2026-11-30) without any patch.
 
 WHY THE FOLDER EXISTS ANYWAY
 --------------------------------------------------------------------------------
@@ -66,9 +68,10 @@ HOW A PATCH WOULD BE USED
      line of the llama.cpp entry), because a patched binary is no longer plain
      upstream llama.cpp and the licence requires the change to be stated.
 
-     *** PENDING (2026-12-01): ../../THIRD-PARTY-NOTICES.txt has NOT yet been
-     updated for patches 001 and 002 - it is outside what the change that added
-     them was allowed to edit, and it still describes the b10221 snapshot
-     anyway (../llama.cpp/UPSTREAM.txt). Its llama.cpp "Modifications" line must
-     name both patches before a package is published. ***
+     DONE: ../../THIRD-PARTY-NOTICES.txt describes the b12891 snapshot, its
+     WHAT WAS MODIFIED section names both patches and what each one changes,
+     and entry 21 covers the vendor/ libraries libmtmd compiles with their
+     licences. Checked file by file on 2026-12-05, when the two Windows
+     natives were rebuilt and the last "when they are rebuilt" sentences in it
+     were replaced by what is now true.
 ================================================================================

@@ -52,18 +52,22 @@ first to get a path and hands that path to the second.
 
 THE STATE OF THINGS, 2026-12-05
 -------------------------------
-  * *** RELEASE BLOCKER, SINCE 2026-11-30: TWO OF THE SEVEN SHIPPED NATIVES
-    ARE OUT OF STEP WITH THE MANAGED BINDING. *** The vendored llama.cpp moved
-    from b10221 to b12891 (commit ce94c097, with libmtmd) and the binding moved
-    with it; osx-arm64 and osx-x64 were rebuilt on 2026-12-01, and linux-x64,
-    linux-arm64 and linux-riscv64 on 2026-12-05. win-x64 and win-arm64 are
-    still the b10221 builds, the loader refuses them, and ModelRunner's GGUF
-    road on Windows fails at load with a NativeLibraryException (the ONNX road
-    needs no native and is unaffected). NO ModelRunner PACKAGE MAY BE
-    PUBLISHED until both are rebuilt WITH THE TWO PATCHES in llama-native-tools/patches/,
-    gated and adopted. BEFORE THE NEXT RELEASE (under PACKAGING AND
-    PUBLISHING) is the checklist; THE b12891 RE-VENDOR (under THE NATIVE
-    LIBRARIES) is the record.
+  * ALL SEVEN SHIPPED NATIVES ARE AT b12891, as of 2026-12-05, and the release
+    blocker that stood here since 2026-11-30 is closed. The vendored llama.cpp
+    moved from b10221 to b12891 (commit ce94c097, with libmtmd) and the binding
+    moved with it; osx-arm64 and osx-x64 were rebuilt on 2026-12-01, linux-x64,
+    linux-arm64 and linux-riscv64 on 2026-12-05, and win-x64 and win-arm64 the
+    same day, every one of them with THE TWO PATCHES in
+    llama-native-tools/patches/. The loader's commit check now passes on every
+    RID, so the GGUF road - Maya1 and Qwen3-TTS with it - runs on all seven
+    again. TWO THINGS TO CARRY FORWARD: win-arm64 was CROSS-BUILT on the x64
+    Windows machine, so three of its six gate checks are unrun and the file has
+    never been executed anywhere (the same standing as its b10221
+    predecessor, which Jeremy adopted knowingly); and the win-x64 build needed
+    a fix in llama-native-tools/wrapper/CMakeLists.txt, where b12891's new
+    vendor-hash archive compiled with the dynamic CRT and broke the link. THE
+    b12891 RE-VENDOR (under THE NATIVE LIBRARIES) is the record; BEFORE THE
+    NEXT RELEASE (under PACKAGING AND PUBLISHING) is what is still open.
   * TEXT TO SPEECH, as of 2026-12-01, for three models converted from their
     publishers' ORIGINAL files with nothing installed: Maya1 with the SNAC
     24 kHz decoder, Qwen3-TTS 1.7B VoiceDesign, and VoxCPM2. ModelManager
@@ -156,24 +160,27 @@ THE STATE OF THINGS, 2026-12-05
     The plan is ~/ClaudeHome/PLAN_codebrix_ollama_modelrunner_onnx_2026-09-17.md;
     phases O0 to O4 are done.
   * The native build tooling under llama-native-tools/ is complete, and all
-    SEVEN runtime identifiers were adopted at b10221 on 2026-09-15. Six were
-    built and fully gated: osx-x64, osx-arm64, linux-x64, linux-arm64,
-    linux-riscv64 and win-x64. win-arm64 was cross-built on the x64 Windows
-    machine (static checks passed, never executed) and adopted by Jeremy's
-    decision on 2026-09-15, overruling the gate rule; a native rebuild on an
-    ARM64 machine is the plan if it misbehaves. AT b12891 ONLY THE TWO macOS
-    SLICES ARE ADOPTED (2026-12-01, patched); the other five are the release
-    blocker above.
-  * FOUR OF THE SEVEN NATIVES HAVE RUN THROUGH THE MANAGED BINDING, three of
-    them at b10221: osx-x64, where most of what is below about ModelRunner's
-    behaviour was measured, on the Intel Mac mini; linux-x64, where the
-    offline ModelRunner suite loaded the committed native and passed on
-    2026-09-16; and win-x64, where it did the same on 2026-11-30 (see WHAT HAS
-    BEEN VALIDATED). At b12891, osx-arm64 is the one that has: the native
-    classes, the token and row paths and the gated Maya1 and Qwen3-TTS live
-    tests ran against it on 2026-11-30 and 2026-12-01, on Metal. The b12891
-    osx-x64 file passed its gate under Rosetta 2 and has not been loaded from
-    .NET. See WHAT HAS NOT BEEN VALIDATED.
+    SEVEN runtime identifiers are adopted at b12891 WITH BOTH PATCHES - the two
+    macOS slices on 2026-12-01, the three Linux slices and the two Windows
+    slices on 2026-12-05. SIX OF THE SEVEN PASSED THE WHOLE GATE: osx-x64,
+    osx-arm64, linux-x64, linux-arm64, linux-riscv64 and win-x64. win-arm64 was
+    cross-built on the x64 Windows machine again (static checks passed, never
+    executed), as it was at b10221, when Jeremy adopted it by decision,
+    overruling the gate rule; a native rebuild on an ARM64 machine is still the
+    plan if it misbehaves. The same seven were adopted at b10221 on 2026-09-15
+    on the same terms.
+  * FOUR OF THE SEVEN NATIVES HAVE RUN THROUGH THE MANAGED BINDING, and three
+    of those runs are at b12891: osx-arm64, where the native classes, the token
+    and row paths and the gated Maya1 and Qwen3-TTS live tests ran on
+    2026-11-30 and 2026-12-01, on Metal; linux-x64, where the offline
+    ModelRunner suite loaded the committed native and passed on 2026-12-05; and
+    win-x64, where the whole offline suite passed against the freshly adopted
+    b12891 file on 2026-12-05 (3,989 tests, 0 failed), which is what puts the
+    b12891 struct layouts behind an MSVC compiler. osx-x64 is the fourth, at
+    b10221 - most of what is below about ModelRunner's behaviour was measured
+    there, on the Intel Mac mini; its b12891 file passed its gate under
+    Rosetta 2 and has not been loaded from .NET. See WHAT HAS NOT BEEN
+    VALIDATED.
 
 
 REPOSITORY LAYOUT
@@ -590,9 +597,11 @@ REPOSITORY LAYOUT
       runtimes/<rid>/native/     the COMMITTED native libraries, each beside a
                                  copy of llama.cpp's LICENSE as
                                  LICENSE-LlamaCpp.txt. Today that is all
-                                 seven RIDs - the two macOS ones at b12891 and
-                                 the other five still at b10221, OUT OF STEP
-                                 (see BEFORE THE NEXT RELEASE)
+                                 seven RIDs, every one of them at b12891 with
+                                 both patches (the Windows pair was the last to
+                                 be rebuilt, on 2026-12-05); win-arm64 is a
+                                 cross build whose gate is incomplete - THE
+                                 b12891 RE-VENDOR
       InternalsVisibleTo.cs      grants CodeBrix.Ollama.ModelRunner.Tests
 
     tests/CodeBrix.Ollama.Core.Tests/   the xunit.v3 suite of the shared
@@ -4005,8 +4014,9 @@ the same one:
                 seven graphs, and the managed engine runs them
 
 So VoxCPM2 runs wherever .NET does, and Maya1 and Qwen3-TTS need a native that
-is at the vendored commit - which, until the two Windows natives are rebuilt,
-means macOS and Linux only (see BEFORE THE NEXT RELEASE).
+is at the vendored commit - which, since the two Windows natives were rebuilt
+on 2026-12-05, means every one of the seven RIDs. What has actually been RUN is
+another matter: see WHAT HAS NOT BEEN VALIDATED.
 
 THE PIECES
 ----------
@@ -4697,46 +4707,30 @@ Read the checklist first; the rest of this section is how packing works.
 
 BEFORE THE NEXT RELEASE - WHAT IS STILL OPEN (as of 2026-12-05)
 ---------------------------------------------------------------
-Nothing may be published while item 1 is open. Delete an item in the same
-change that closes it.
+Delete an item in the same change that closes it.
 
-  1. *** REBUILD THE TWO OUT-OF-STEP NATIVES AT b12891, WITH BOTH PATCHES. ***
-     The vendored snapshot and the managed binding are at b12891 (ce94c097);
-     these two shipped natives are still the b10221 builds, and the loader
-     refuses both of them (the three Linux natives were rebuilt, gated and
-     adopted on 2026-12-05, and the offline ModelRunner suite passed on
-     linux-x64 - BUILD-PROVENANCE.txt):
-
-         win-x64         windows\build-win-x64.ps1
-         win-arm64       windows\build-win-arm64.ps1 (cross-built on x64, as
-                         before, or natively on an ARM64 machine)
-
-     For each: build from llama-native-tools/llama.cpp/ with the CURRENT
-     scripts, which apply patches/001-export-tok-embd-rows.patch and
-     002-qwen3tts-subtalker-temperature.patch to a scratch copy - a build
-     WITHOUT patch 001 fails the shared smoke test, which requires
-     llama_model_get_tok_embd_rows, and that is the gate working, not
-     something to work round. Pass the whole gate (240 LLAMA_API and 120
-     MTMD_API exports plus the extras, the smoke test, model regeneration,
-     conformance); adopt the library with LICENSE-LlamaCpp.txt; store the
-     unstripped twin; replace the RID's OUT OF STEP entry in
-     BUILD-PROVENANCE.txt (with its "Patches applied" line); regenerate
-     src/CodeBrix.Ollama.ModelRunner/Native/SHA256SUMS. The Windows scripts have
-     NOT been run since the libmtmd and patch changes, so expect first-run
-     findings as at b10221 (the Linux scripts needed none). Then RUN THE
-     OFFLINE ModelRunner SUITE ON win-x64 - because
-     NativeDefaultsTests and NativeMtmdTests are what prove the b12891 struct
-     layouts against that platform's compiler. When both are in, remove
-     the banner at the top of BUILD-PROVENANCE.txt and the STATUS block in
-     llama-native-tools/README.txt, and update THE STATE OF THINGS and THE
-     b12891 RE-VENDOR here.
-  2. THIRD-PARTY-NOTICES.txt must describe b12891 as built: the llama.cpp
-     entry's version, its "Modifications" naming both patches, and the vendor/
-     libraries libmtmd compiles, each with its licence (patches/README.txt
-     records this as pending). Check it, do not assume it.
-  3. Run THE TWO-PACKAGE RELEASE CHECK below, step 0 included, and the gated
+  1. Run THE TWO-PACKAGE RELEASE CHECK below, step 0 included, and the gated
      runs (THE ENVIRONMENT GATE): at the least the GGUF and speech classes on
      a machine with a b12891 native.
+
+CLOSED 2026-12-05: THIRD-PARTY-NOTICES.txt, checked rather than assumed - it
+describes the b12891 snapshot, its WHAT WAS MODIFIED section names both patches
+and what each changes, entry 21 covers the vendor/ libraries libmtmd compiles
+with their licences, and the sentences that said the two Windows libraries were
+still b10221 were replaced by what is now true.
+
+CLOSED 2026-12-05: the two Windows natives. win-x64 and win-arm64 were rebuilt
+from the b12891 snapshot with both patches, gated as far as each route allows,
+adopted, and recorded in BUILD-PROVENANCE.txt; the offline ModelRunner suite
+passed against the new win-x64 file (3,989 tests, 0 failed), and so did the
+whole solution through `dotnet test` (6,425 tests, 0 failed). That was item 1
+and the publishing block. What it leaves behind, and what a reader should not
+mistake for finished: win-arm64 is a CROSS BUILD whose smoke test, model
+regeneration and conformance are UNRUN, adopted on the standing of Jeremy's
+2026-09-15 decision - finishing that gate on ARM64 hardware, or replacing the
+file with a native ARM64 build, is open work, recorded where it belongs
+(llama-native-tools/windows/README.txt, "FINISHING A CROSS-BUILT win-arm64")
+rather than as a release blocker here.
 
 GeneratePackageOnBuild is true on both libraries, so every build emits a fresh
 .nupkg. To pack deliberately:
@@ -4883,12 +4877,14 @@ same kind of reason: these files land in a consuming application's OUTPUT
 FOLDER, where a file named plainly LICENSE collides with any other package that
 ships one there.
 
-WHICH RIDS EXIST TODAY, per llama-native-tools/BUILD-PROVENANCE.txt. *** SINCE
-2026-11-30 THEY ARE AT TWO DIFFERENT llama.cpp COMMITS: osx-arm64 and osx-x64
-at b12891 (patched, 2026-12-01), the three Linux RIDs at b12891 (patched,
-2026-12-05), win-x64 and win-arm64 at b10221 and OUT OF STEP - see THE b12891
-RE-VENDOR below. *** The history that follows is the b10221 adoption, which is
-still what the two Windows files are. OSX-X64
+WHICH RIDS EXIST TODAY, per llama-native-tools/BUILD-PROVENANCE.txt. ALL SEVEN
+ARE AT b12891, PATCHED: osx-arm64 and osx-x64 (2026-12-01), the three Linux
+RIDs (2026-12-05), and win-x64 and win-arm64 (2026-12-05, the rebuild that
+closed the re-vendor - see THE b12891 RE-VENDOR below for what each run found).
+The history that follows is the b10221 adoption of 2026-09-15, which is where
+each slice's platform story and first-run findings were written; the b12891
+rebuilds changed the binaries, not that story, and win-arm64 is a cross build
+at b12891 exactly as it was at b10221. OSX-X64
 and OSX-ARM64, both built, gated and adopted on 2026-09-15 - x64 on the Intel
 Mac mini (CPU only), arm64 on the Apple Silicon Mac mini (CPU + Metal). Both
 carry a macOS floor of 13.3. The arm64 run found that the original 11.0 floor
@@ -5093,15 +5089,33 @@ first run - the 2026-11-30 script changes needed no fix - and were adopted; the
 offline ModelRunner suite passed on linux-x64. Their BUILD-PROVENANCE.txt
 entries are CURRENT. arm64 and riscv64 have run only under emulation.
 
-THE TWO THAT ARE NOT. win-x64 and win-arm64 are still the b10221 builds, their
-BUILD-PROVENANCE.txt entries are headed OUT OF STEP, and a banner at the top of
-that file says so. The Windows scripts were updated for libmtmd and the patches
-on 2026-11-30 and 2026-12-01 but have NOT been run at b12891 - so the first
-Windows build will be the first test of those script changes, the same way the
-first runs at b10221 were (see WHICH RIDS EXIST TODAY above). Until they are
-rebuilt, the GGUF road on those two RIDs fails when the native is loaded, with a NativeLibraryException naming the commit - Maya1 and Qwen3-TTS
-with it. The ONNX road never loads the native and still runs there, VoxCPM2
-included. BEFORE THE NEXT RELEASE has the checklist.
+THE TWO WINDOWS ONES, 2026-12-05, WHICH CLOSED THE RE-VENDOR. win-x64 and
+win-arm64 were rebuilt from the b12891 snapshot with both patches on the
+Windows 11 x64 machine, and their BUILD-PROVENANCE.txt entries are CURRENT. As
+predicted, the first Windows run at b12891 was also the first test of the
+libmtmd and patch lines written into the scripts on 2026-11-30 and 2026-12-01 -
+and it found one thing, in the WRAPPER rather than in those scripts: b12891's
+vendor-hash archive (xxhash, sha1, sha256), which libmtmd links privately and
+the wrapper deliberately does not fold in whole-archive, was the one target
+nothing set MSVC_RUNTIME_LIBRARY on, so it compiled against the DYNAMIC CRT and
+the link failed with LNK2038 / LNK1319. wrapper/CMakeLists.txt now sets the
+CMAKE_MSVC_RUNTIME_LIBRARY variable before the vendored tree is added, which
+covers every target that tree defines, named here or not; the second run passed
+the whole gate in 154 s (375/375 required exports, smoke test 115/115,
+regeneration byte-identical, conformance max |diff| 1.16e-04 - the same spread
+linux-x64 measured at b12891), and the offline ModelRunner suite then passed
+against the adopted file (3,989 tests, 0 failed), which is the MSVC evidence
+for the b12891 struct layouts. Only Windows could hit this: Linux and macOS
+have no CRT switch to mismatch.
+
+win-arm64 was CROSS-BUILT on the same x64 machine, 64 s: the three static
+checks passed, the three executing ones are UNRUN, the script exits 1 by
+design, and it was adopted anyway on the standing of Jeremy's 2026-09-15
+decision. So the package again ships one ARM64 Windows DLL that has never been
+executed, and output/staging/win-arm64/win-arm64-gate.zip is on that machine
+waiting for ARM64 hardware. With both files in, the GGUF road - Maya1 and
+Qwen3-TTS with it - loads on all seven RIDs again. BEFORE THE NEXT RELEASE has
+what is still open.
 
 
 PROVENANCE AND PORTED SOURCES
@@ -6362,6 +6376,25 @@ that is recorded and where its later disappearance is recorded too.)
     samples/SpeechModelTester ran all three models end to end from the
     publishers' pinned commits into WAV files.
 
+  * THE TWO WINDOWS NATIVES AT b12891, 2026-12-05, on the Windows 11 x64
+    machine (i7-12850HX, VS Professional 2026 18.10, MSVC 14.52, clang-cl
+    22.1.3). win-x64 passed the whole gate on its second run - the first found
+    the vendor-hash static-CRT miss in the wrapper, THE b12891 RE-VENDOR has
+    it - with 375/375 required exports (120 of them MTMD_API), the smoke test
+    resolving 115/115 entry points and calling mtmd_default_marker(), model
+    regeneration byte-identical and conformance max |diff| 1.16e-04, the same
+    spread linux-x64 measured at b12891. Against the adopted file, on that
+    machine: the offline ModelRunner suite as its own Release executable,
+    3,989 tests, 0 failed, 36 skipped (the opt-in live, performance and
+    MuseCoco members) - so NativeDefaultsTests and NativeMtmdTests have checked
+    the b12891 struct sizes and offsets against an MSVC-compiled native - and
+    then the whole solution through `dotnet test CodeBrix.Ollama.slnx -c
+    Release`: 6,425 tests, 0 failed, 136 skipped, every suite found. win-arm64
+    was cross-built the same evening and passed its three STATIC checks only;
+    nothing has executed it (WHAT HAS NOT BEEN VALIDATED). What this sitting
+    did NOT cover: speech on Windows, quantizing on Windows, the GPU path, and
+    anything at all on ARM64 Windows.
+
 WHAT HAS NOT BEEN VALIDATED
 ---------------------------
   * QUANTIZING ON WINDOWS OR macOS, or on any native but linux-x64. The
@@ -6497,31 +6530,38 @@ WHAT HAS NOT BEEN VALIDATED
     BUDGETS were measured on a 62 GiB laptop and reasoned down; no run has been
     made on a machine where the load peak actually matters.
 
-  * ANY LINUX OR WINDOWS NATIVE AT b12891 - none has been built yet. That is
-    item 1 of BEFORE THE NEXT RELEASE, and until it is done nothing on the GGUF
-    road, Maya1 and Qwen3-TTS included, runs on those five RIDs. The b12891
-    build scripts for Linux and Windows have never been run.
+  * SPEECH ON ANY b12891 NATIVE BUT osx-arm64. All five non-macOS natives now
+    exist at b12891 - the three Linux ones built on 2026-12-05, the two Windows
+    ones the same day - and the GGUF road loads on all seven again, but the
+    Maya1 and Qwen3-TTS live tests have only ever been run against the
+    osx-arm64 file. What the Linux and Windows rebuilds have behind them is
+    their own gate plus the offline ModelRunner suite on linux-x64 and win-x64,
+    which is the binding and the struct layouts, not the speech drivers.
 
   * THE b12891 osx-x64 NATIVE FROM .NET, and on Intel hardware at all. It was
     cross-built on the Apple Silicon machine and its executing gate checks ran
     under Rosetta 2; no x64 .NET runtime was there to load it.
 
-  * THE WIN-ARM64 NATIVE SLICE HAS NEVER BEEN EXECUTED: cross-built and
-    statically checked on x64, adopted by decision, as described under THE
-    NATIVE LIBRARIES. Its first run on real ARM64 hardware is its smoke test.
-    The three Linux slices were built and gated on 2026-09-15 (arm64 and
-    riscv64 under qemu-user emulation) but have not yet run on real arm64 or
-    riscv64 hardware. win-x64 is fully gated and adopted. (All of this is at
-    b10221; each of the five is to be rebuilt.)
+  * THE WIN-ARM64 NATIVE SLICE HAS NEVER BEEN EXECUTED, at either commit:
+    cross-built and statically checked on x64, adopted by decision, as
+    described under THE NATIVE LIBRARIES. Its first run on real ARM64 hardware
+    is its smoke test, and the b12891 rebuild of 2026-12-05 did not change
+    that - the same three checks are unrun, and
+    llama-native-tools/output/staging/win-arm64/win-arm64-gate.zip on the x64
+    machine is what finishes them. The three Linux slices were rebuilt and
+    gated at b12891 on 2026-12-05 (arm64 and riscv64 under qemu-user emulation)
+    but have not yet run on real arm64 or riscv64 hardware. win-x64 is fully
+    gated and adopted at b12891, and the offline suite has run against it.
 
   * THREE OF THE SEVEN NATIVES HAVE NEVER BEEN LOADED FROM .NET. ModelRunner's
-    suite has run on four runtime identifiers - osx-x64 on the Intel Mac mini
-    and linux-x64 on a Debian-family workstation, both CPU only, no Metal, and
-    win-x64 on 2026-11-30, all three at b10221; and osx-arm64 at b12891 on
-    2026-12-01, with Metal. linux-arm64, linux-riscv64 and win-arm64 have been
-    verified only by llama-native-tools' own gate - by C programs - and
-    win-arm64 not even by that. The first thing to run on each rebuilt native
-    is the OFFLINE ModelRunner suite: it loads the conformance model
+    suite has run on four runtime identifiers - osx-arm64 at b12891 on
+    2026-12-01, with Metal; linux-x64 at b12891 on 2026-12-05, CPU only;
+    win-x64 at b12891 on 2026-12-05, CPU only; and osx-x64 at b10221 on the
+    Intel Mac mini, its b12891 file never loaded. linux-arm64, linux-riscv64
+    and win-arm64 have been verified only by llama-native-tools' own gate - by
+    C programs - and win-arm64 not even by that. The first thing to run on each
+    rebuilt native is the OFFLINE ModelRunner suite: it loads the conformance
+    model
     through the real native library, so it proves both that the
     runtimes/<rid>/native/ probing finds what the packing block puts there and
     that the struct layouts in Native/ are right for that platform's compiler.

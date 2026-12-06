@@ -59,11 +59,35 @@ Jeremy decided on 2026-09-15 to store the Linux twins xz-compressed instead
 (`xz -T0 -9e -k`, 14-18 MB each; the raw .so is then deleted). This changes
 nothing about their purpose: `xz -dk` restores the byte-identical binary, and
 the sha256 and build-id checks above are done on that. The macOS twins and
-their dSYM bundles are small enough to stay uncompressed; a Windows .pdb, if
-one is ever stored, follows whichever rule its size needs.
+their dSYM bundles are small enough to stay uncompressed; a Windows .pdb
+follows whichever rule its size needs - both of the stored ones are
+uncompressed today, and win-x64's is close enough to the limit that the rule
+may change (STORED SO FAR, 2026-12-05).
 
 STORED SO FAR
 --------------------------------------------------------------------------------
+  2026-12-05 - BOTH WINDOWS .pdb FILES REPLACED (llama.cpp b12891, with
+             libmtmd, built with ../patches/001 and 002), which brings this
+             folder into step with all seven shipped natives. The 2026-09-15
+             win-x64 and win-arm64 entries further down describe the b10221
+             twins, which were REPLACED, not kept. Both from the Windows 11 x64
+             machine's output/ tree, both stored uncompressed:
+  win-x64    codebrix_llama.pdb, 97,210,368 bytes (92.7 MiB - under GitHub's
+             100 MB per-file limit, over its 50 MB warning; it was 58,265,600
+             bytes at b10221, and libmtmd and the larger b12891 sources are the
+             difference). sha256 1aa50faa.... RSDS
+             {694EB8F0-98D2-45B2-9DA2-D7D4672D3B4D} age 1, verified with
+             `dumpbin /pdbpath:verbose` against the shipped DLL at adoption.
+  win-arm64  the CROSS-BUILT slice's codebrix_llama.pdb, 64,131,072 bytes
+             (61.2 MiB), sha256 c673a1b4.... RSDS
+             {14BC6D7A-1EDD-B9D0-4C4C-44205044422E} age 1, verified the same
+             way. Its DLL has never been executed (../BUILD-PROVENANCE.txt);
+             if a native ARM64 build ever replaces it, this .pdb goes with it.
+             THE SIZE RULE, now that it matters: a Windows .pdb is stored
+             uncompressed while it fits under 100 MB. win-x64's is within
+             8 MB of that, so the next growth in the vendored source likely
+             sends the Windows twins the way of the Linux ones, xz-compressed.
+
   2026-12-05 - ALL THREE LINUX TWINS REPLACED (llama.cpp b12891, with libmtmd,
              built with ../patches/001 and 002). The 2026-09-15 linux-x64,
              linux-arm64 and linux-riscv64 entries further down describe the
@@ -82,8 +106,6 @@ STORED SO FAR
              unstripped ELF, sha256 226660a4.... Build-id
              da790d9aecee904e9081d11557c0cbc01504d0fb, verified equal on the
              shipped file at adoption and after the xz round trip.
-             The two Windows .pdb files below are still the b10221 ones,
-             matching the b10221 DLLs still in the package.
 
   2026-12-01 - BOTH macOS TWINS REPLACED AGAIN (llama.cpp b12891, with libmtmd,
              built with ../patches/001 and 002). The 2026-11-30 entry below

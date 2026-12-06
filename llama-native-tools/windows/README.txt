@@ -2,31 +2,49 @@
 llama-native-tools/windows - building codebrix_llama.dll for win-x64 and win-arm64
 ================================================================================
 
->>> 2026-12-05: THE LINUX SLICES ARE DONE - all three rebuilt at b12891 with both
-    patches, gated and adopted (../BUILD-PROVENANCE.txt). win-x64 and
-    win-arm64 are now the ONLY natives out of step, and the only thing between
-    this tree and a ModelRunner release. When regenerating
-    src\CodeBrix.Ollama.ModelRunner\Native\SHA256SUMS, run it over the whole
-    runtimes\ tree as before, so the new Linux lines (already in the file)
-    stay as they are. <<<
+>>> STATUS 2026-12-05: BOTH WINDOWS SLICES ARE REBUILT AT b12891 AND ADOPTED,
+    which closes the release blocker that stood here since 2026-11-30 - all
+    seven shipped natives now name commit ce94c097 (../BUILD-PROVENANCE.txt).
 
->>> STATUS 2026-11-30: BOTH WINDOWS SLICES NEED REBUILDING BEFORE ANY RELEASE.
-    The vendored snapshot moved to llama.cpp b12891 (with libmtmd) and the
-    managed binding moved with it; the two DLLs in the package are still the
-    b10221 builds of 2026-09-15 and the binding now refuses to load them (it
-    checks the commit in codebrix_llama_build_info()). Run
-    .\build-win-x64.ps1 and .\build-win-arm64.ps1 again, adopt, regenerate
-    src\CodeBrix.Ollama.ModelRunner\Native\SHA256SUMS (from Git Bash or WSL),
-    and record each in ..\BUILD-PROVENANCE.txt. The scripts and the .def
-    generator were updated for libmtmd on 2026-11-30 (the mtmd_ prefix in
-    ..\wrapper\exports-windows.cmake and in the gate, the MTMD_API
-    required-exports check, the two mtmd headers copied beside the build) but
-    have NOT been run at b12891: the first run is also the first test of those
-    lines and of libmtmd (miniaudio, stb_image, the vendor-hash archive) under
-    MSVC and clang-cl with the static CRT. Watch the dependents list: if
-    libmtmd's miniaudio or stb_image pulls in another in-box DLL, the gate
-    will say so. A cross-built win-arm64 would again be adoptable only by
-    Jeremy's decision. <<<
+    win-x64: the FULL GATE PASSED on the second run of the day, 154 s, exit 0
+    (375/375 required exports with libmtmd's 120, smoke test 115/115 entry
+    points, model regeneration byte-identical, conformance max |diff|
+    1.16e-04 - the same spread linux-x64 measured at b12891). The offline
+    ModelRunner suite then ran against it on this machine: 3,989 tests, 0
+    failed, which is what puts the b12891 struct layouts behind MSVC.
+
+    THE FIRST RUN FAILED, and the cause is worth remembering because it was in
+    ..\wrapper\CMakeLists.txt rather than in these scripts:
+
+        vendor-hash.lib(hash.cpp.obj) : error LNK2038: mismatch detected for
+        'RuntimeLibrary': value 'MD_DynamicRelease' doesn't match value
+        'MT_StaticRelease' in mtmd.lib(mtmd-graph.cpp.obj)
+        codebrix_llama.dll : fatal error LNK1319: 1 mismatches detected
+
+    vendor-hash (xxhash, sha1, sha256) is new at b12891, is linked privately
+    by libmtmd and is deliberately NOT in the whole-archive list - so the
+    wrapper's per-target MSVC_RUNTIME_LIBRARY loop never touched it and it
+    compiled /MD. The wrapper now ALSO sets the CMAKE_MSVC_RUNTIME_LIBRARY
+    variable before add_subdirectory, which initialises the property on every
+    target the vendored tree defines, named or not. Nothing in these scripts
+    needed changing: the libmtmd and patch lines written on 2026-11-30 and
+    2026-12-01 worked on their first run, on both routes.
+
+    win-arm64: CROSS-BUILT again (-Route CrossFromX64, clang-cl 22.1.3), 64 s.
+    The three static checks passed; the three executing checks are UNRUN and
+    the script exits 1 by design. ADOPTED ANYWAY, on the standing of Jeremy's
+    2026-09-15 decision, so the package again ships an ARM64 DLL that has
+    never been executed. output\staging\win-arm64\win-arm64-gate.zip (the DLL
+    plus the three ARM64 gate tools, 4,415,264 bytes) is on this machine,
+    waiting for ARM64 hardware - see FINISHING A CROSS-BUILT win-arm64 below,
+    and prefer a native .\build-win-arm64.ps1 there if the toolchain is
+    available.
+
+    ONE MACHINE NOTE for the next run here: this machine's PATH offers
+    Strawberry Perl's cmake 3.29.2 and ninja 1.12.0 first, both below the pins.
+    The pinned 4.4.3 / 1.13.2 are the pip --user copies in
+    %APPDATA%\Python\Python314\Scripts; put that directory ahead on PATH before
+    running, and check the two lines the script prints. <<<
 
 >>> STATUS 2026-09-15 (history): win-x64 BUILT, FULL GATE PASSED, ADOPTED - on the
     Windows 11 x64 machine (i7-12850HX, Visual Studio Professional 2026 18.10,
@@ -116,8 +134,12 @@ PREREQUISITES
 
   4. PowerShell 5.1 (in the box) or PowerShell 7+.
 
-  NOT required: Python for anything but pip, Perl, MSYS2, Cygwin, git-bash
-  (git itself is needed only if ..\patches\ ever holds a patch).
+  5. git, on PATH. ..\patches\ holds two patches as of 2026-12-01 and the
+     scripts apply them with `git apply` to the scratch copy; a build without
+     patch 001 fails the shared smoke test, which needs
+     llama_model_get_tok_embd_rows.
+
+  NOT required: Python for anything but pip, Perl, MSYS2, Cygwin.
 
 
 ================================================================================
@@ -161,8 +183,9 @@ USAGE
 ================================================================================
 THE BUILD, IN ONE PARAGRAPH
 ================================================================================
-The script copies ..\llama.cpp to %TEMP%, applies any patches from ..\patches
-(none), and configures ..\wrapper\CMakeLists.txt against that copy with the
+The script copies ..\llama.cpp to %TEMP%, applies the patches from ..\patches
+(two, since 2026-12-01: 001-export-tok-embd-rows and
+002-qwen3tts-subtalker-temperature), and configures ..\wrapper\CMakeLists.txt against that copy with the
 options from pins.env. The wrapper builds llama.cpp and ggml as static
 libraries and links them with /WHOLEARCHIVE into ONE codebrix_llama.dll, with
 the STATIC CRT (MultiThreaded), so no Visual C++ Redistributable is needed on a
@@ -321,9 +344,17 @@ cmake reports it cannot find a C compiler
     hand ("x64 Native Tools Command Prompt") to see the real error.
 
 dumpbin /dependents lists VCRUNTIME140.dll or api-ms-win-crt-*.dll
-    The static CRT setting did not take. The wrapper sets MSVC_RUNTIME_LIBRARY
-    on every target it knows about; if a vendored target was missed, add it to
-    the loop in ..\wrapper\CMakeLists.txt. Delete the build directory and re-run.
+    The static CRT setting did not take. Since 2026-12-05 the wrapper sets the
+    CMAKE_MSVC_RUNTIME_LIBRARY *variable* before it adds the vendored tree, so
+    every target that tree defines is created with the static CRT whether the
+    wrapper names it or not; it also keeps the older per-target loop. If this
+    reappears, something is setting the property back on one target, or a
+    target is created before that variable - look at both places in
+    ..\wrapper\CMakeLists.txt. The same miss shows up at the LINK rather than
+    here when the mismatched target is a static archive that nothing exports
+    from: LNK2038 'RuntimeLibrary' + LNK1319, which is exactly how b12891's
+    new vendor-hash archive announced itself on 2026-12-05. Delete the build
+    directory and re-run.
 
 The DLL exports nothing, or the gate reports hundreds of missing exports
     Either the .def was not generated or the gate could not read dumpbin's

@@ -203,10 +203,12 @@ nothing but a correct answer, and its numbers mean something only in a Release
 build. MAINTAINER-README.txt, TEXT TO SPEECH (maintainer), has the
 measurements.
 
-The Linux and Windows native libraries in this working tree are still the
-previous llama.cpp build and are out of step with the binding, so the GGUF
-speech tests (Maya1 and Qwen3-TTS) run only on macOS until they are rebuilt;
-MAINTAINER-README.txt, BEFORE THE NEXT RELEASE, has the steps.
+Every native library in this working tree is now the current llama.cpp build
+(the Linux three on 2026-12-05, the Windows two the same day), so nothing stops
+the GGUF speech tests (Maya1 and Qwen3-TTS) from loading a native on Linux or
+Windows. They have only ever been RUN on macOS, though: MAINTAINER-README.txt,
+WHAT HAS NOT BEEN VALIDATED, is what to read before trusting a first run
+elsewhere.
 
 
 MUSECOCO FIXTURES AND LOCAL-CHECKPOINT TEST

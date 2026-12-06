@@ -12,19 +12,21 @@ be asked. Every time a binary is adopted into the package's runtimes/ tree, its
 section here is updated from that build's output/<rid>/BUILD-INFO.txt.
 
 ********************************************************************************
-*** 2026-11-30: THE PACKAGE HOLDS NATIVES FROM TWO DIFFERENT llama.cpp COMMITS.
-*** Updated 2026-12-05:
-***   osx-arm64, osx-x64                  b12891 (ce94c097), with libmtmd and
-***                                       patches 001 + 002 (2026-12-01) - CURRENT
+*** 2026-12-05: ALL SEVEN SHIPPED NATIVES ARE NOW b12891 (ce94c097), WITH
+*** libmtmd AND PATCHES 001 + 002. The 2026-11-30 "two different commits"
+*** banner is gone with the two Windows rebuilds that closed it:
+***   osx-arm64, osx-x64                  built + gated 2026-12-01
 ***   linux-x64, linux-arm64, linux-riscv64
-***                                       b12891 (ce94c097), with libmtmd and
-***                                       patches 001 + 002 (2026-12-05) - CURRENT
-***   win-x64, win-arm64                  b10221 (815a2a59) - OUT OF STEP
-*** The managed binding describes b12891 and its loader refuses any native whose
-*** build record does not name ce94c097, so ModelRunner cannot load its native
-*** on the two out-of-step Windows RIDs. NO ModelRunner PACKAGE MAY BE PUBLISHED
-*** UNTIL THOSE TWO ARE REBUILT FROM THE b12891 SNAPSHOT, GATED, ADOPTED AND
-*** RECORDED HERE. Remove this banner when they are.
+***                                       built + gated 2026-12-05
+***   win-x64                             built + gated 2026-12-05
+***   win-arm64                           CROSS-built 2026-12-05, static
+***                                       checks only - the one slice whose
+***                                       gate is incomplete, and the one
+***                                       binary here that has never been
+***                                       executed (read its entry)
+*** The managed binding describes b12891 and its loader refuses any native
+*** whose build record does not name ce94c097; every file in runtimes/ now
+*** names it.
 ********************************************************************************
 
 Common to every entry below
@@ -264,164 +266,184 @@ Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/osx-arm64/native/ : YES,
 
 
 ================================================================================
-win-x64                      BUILT + PASSED at b10221 - OUT OF STEP, REBUILD
+win-x64                      BUILT + PASSED at b12891, PATCHED (CURRENT)
 ================================================================================
-  *** OUT OF STEP SINCE 2026-11-30. This binary is still built from llama.cpp b10221
-  (commit 815a2a59, no libmtmd). The managed binding now describes b12891 and its
-  loader REFUSES this file (the build record does not name ce94c097), so ModelRunner
-  cannot use it. A ModelRunner package MUST NOT be published until this RID is
-  rebuilt from the b12891 snapshot with the current scripts, gated, adopted and
-  recorded here in place of this entry. Everything below describes the b10221
-  build and stays true of it. ***
-Built            : 2026-09-16 06:25:25 UTC (2026-09-15 local) - the THIRD run
-                   of the day; the first two are under First-run fixes below.
-                   The first run built a working DLL (its smoke test, model
-                   regeneration and conformance all passed) but the gate's
-                   static checks were wrong in two ways and the export surface
-                   was wrong in one; this run is the first at which every
-                   check ran, was believed, and passed.
-Built by         : windows\build-win-x64.ps1 (native, MSVC)
-Build host       : Windows 11 Pro (10.0.26200, AMD64), 12th Gen Intel Core
+Source           : llama.cpp tag b12891, commit
+                   ce94c097bc2e6d8023728ce9f85de8247264d8b7, llama 1.1.0-dev,
+                   ggml 1.1.1, WITH libmtmd (tools/mtmd) - llama.cpp/UPSTREAM.txt
+Built            : 2026-12-06 07:37:06 UTC (2026-12-05 local). It replaces the
+                   b10221 build of 2026-09-16 06:25:25 UTC (sha256 9f70999f...,
+                   RSDS {0AD07C07-2F4B-48CC-A03C-C7EF14AF342B}), whose entry is
+                   kept, under SUPERSEDED ENTRIES at the end of this file.
+Why rebuilt      : the snapshot moved to b12891 with libmtmd (2026-11-30) and
+                   the loader refuses any native whose build record does not
+                   name ce94c097; patches 001 + 002 as on every other slice.
+                   This RID and win-arm64 were the last two out of step, and
+                   the release blocker from 2026-11-30 to 2026-12-05.
+Built by         : windows\build-win-x64.ps1 (native, MSVC). The scripts as
+                   committed on 2026-12-01 - this was the FIRST RUN of their
+                   libmtmd and patch lines. They needed no change; one fix was
+                   needed in the wrapper (First-run fix below).
+Build host       : Windows 11 Pro (10.0.26300, AMD64), 12th Gen Intel Core
                    i7-12850HX; Visual Studio Professional 2026 18.10
-                   (MSVC toolset 14.51.36231, Windows SDK 10.0.26100.0)
-Duration         : 44 s (cold: the script deletes the build tree every run)
+                   (MSVC toolset 14.52.37025, Windows SDK 10.0.26100.0)
+Duration         : 154 s (cold: the script deletes the build tree every run;
+                   105 targets with libmtmd, against 44 s at b10221)
 Network          : not used - the vendored source, the conformance model and
                    the expected logits are all files in this repository
-Compiler         : Microsoft (R) C/C++ Optimizing Compiler Version 19.51.36257
-                   for x64; link.exe 14.51
-cmake / ninja    : 4.4.3 / 1.13.2 (both equal to the pins; installed with
-                   `pip install --user cmake==4.4.3 ninja==1.13.2` - the
-                   Visual Studio-bundled cmake on this machine is 4.3.1, below
-                   the pin, and vcvarsall did not put it ahead on PATH)
+Compiler         : Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37029
+                   for x64; link.exe 14.52
+cmake / ninja    : 4.4.3 / 1.13.2 (both equal to the pins - the
+                   `pip install --user` copies under
+                   %APPDATA%\Python\Python314\Scripts, put ahead of the
+                   Strawberry Perl cmake 3.29.2 / ninja 1.12.0 that this
+                   machine's PATH offers first; the script prints which it used)
 arch options     : (none) - the x64 baseline is what GGML_NATIVE=OFF gives;
                    on MSVC that is /arch:AVX2 plus ggml's own GGML_AVX2
                    GGML_FMA GGML_F16C __BMI2__ definitions
 CPU baseline     : x86-64 with AVX2, FMA, F16C, BMI2 (no AVX-512)
 GPU backend      : none (CPU-only slice)
-CRT              : static (MultiThreaded, -MT on every object)
-Patches applied  : none
+libmtmd          : built and folded in whole-archive (mtmd;llama;ggml;ggml-base;
+                   ggml-cpu) into the one DLL; vendor-hash, the small archive
+                   libmtmd links privately, comes in as an ordinary link
+                   dependency (see First-run fix)
+CRT              : static (MultiThreaded) - on every target of the vendored
+                   tree, vendor-hash included
+Patches applied  : 001-export-tok-embd-rows.patch,
+                   002-qwen3tts-subtalker-temperature.patch (applied by the
+                   script to the scratch copy, as BUILD-INFO.txt records)
 
 File             : codebrix_llama.dll
-Size             : 7,017,984 bytes (a DLL carries no debug info itself; there
+Size             : 11,949,056 bytes (a DLL carries no debug info itself; there
                    is no strip step on Windows - the .pdb is the twin)
-SHA256           : 9f70999fcfc5bc8f835af59b6adf74c027c5c2b97db215bcb8096375aeef49bd
+SHA256           : 30041749c91b37ed003ba8563dcbf6f23a8d673fb05f8194dc932515190db0e0
                    *** expected NOT to reproduce: link.exe stamps the build
                    time and the PDB GUID into the image (see windows/README.txt).
                    Compare size, exports and gate result, not the hash. ***
-PE timestamp     : 6AAA367E (Tue Sep 15 23:26:06 2026 local)
-PDB identity     : RSDS {0AD07C07-2F4B-48CC-A03C-C7EF14AF342B}, age 1 - the
+PE timestamp     : 6B151136 (Sat Dec  5 23:39:34 2026 local)
+PDB identity     : RSDS {694EB8F0-98D2-45B2-9DA2-D7D4672D3B4D}, age 1 - the
                    value a debugger matches the .pdb against
-Debug symbols    : codebrix_llama.pdb, 58,265,600 bytes, sha256
-                   b14d22693507ae0708397c6265f561a2df6814b71abf3d178ce76d2654398945,
-                   stored under unstripped/win-x64/ (uncompressed: under the
-                   100 MB per-file limit). `dumpbin /pdbpath:verbose` on the
-                   DLL with the .pdb beside it reports "PDB file found".
+Debug symbols    : codebrix_llama.pdb, 97,210,368 bytes, sha256
+                   1aa50faaedd6de347024de495d03977f8aad2826f2557cb94701faf7ccfd2033,
+                   stored under unstripped/win-x64/ uncompressed - 92.7 MiB,
+                   under GitHub's 100 MB per-file limit but over its 50 MB
+                   warning, and up from 58,265,600 bytes at b10221 (libmtmd and
+                   the bigger b12891 sources). If a later build's .pdb passes
+                   100 MB it goes the way of the Linux twins, xz-compressed.
+                   `dumpbin /pdbpath:verbose` on the DLL with the .pdb beside
+                   it reports "PDB file found" (checked at adoption).
 Dependencies     : KERNEL32.dll ADVAPI32.dll - and nothing else: no
                    VCRUNTIME140 / MSVCP140 / api-ms-win-crt-*, so no Visual C++
-                   Redistributable is needed on a user's machine. (The gate's
-                   allowed list was trimmed to exactly these two.)
+                   Redistributable is needed on a user's machine. libmtmd's
+                   miniaudio and stb_image added nothing to the list, which is
+                   the question the 2026-11-30 script note raised.
 Image flags      : Dynamic base, High Entropy VA, NX compatible (linker
                    defaults; nothing in the wrapper turns them off)
-Exports          : 1,154 symbols, all llama_* / ggml_* / gguf_* /
-                   codebrix_llama_* - 1,147 C functions and 5 data symbols
-                   (ggml_table_f32_e8m0_half, ggml_table_f32_f16,
-                   ggml_table_f32_ue4m3, ggml_table_gelu_f16,
-                   ggml_table_gelu_quick_f16) listed by the generated .def,
-                   plus the two identity functions; all 233 LLAMA_API
-                   functions present (248/248 required incl. the extras)
-Gate             : architecture ok (8664 x64), 248/248 required exports,
-                   export surface exact, system-only dependencies, smoke test
-                   passed (75/75 entry points, 1 device: CPU, system info
+Exports          : 1,312 symbols, all llama_* / ggml_* / gguf_* / mtmd_* /
+                   codebrix_llama_* - 1,304 C functions and 6 data symbols
+                   listed by the generated .def, plus the two identity
+                   functions; 375/375 required present (240 LLAMA_API +
+                   120 MTMD_API + the extras), llama_model_get_tok_embd_rows
+                   (patch 001) among them
+Gate             : architecture ok (8664 x64), 375/375 required exports,
+                   export surface exact (1,312 symbols), system-only
+                   dependencies, smoke test passed (115/115 entry points,
+                   1 device: CPU 12th Gen Intel Core i7-12850HX, system info
                    "SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 |
-                   FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | REPACK = 1"), model
-                   regeneration byte-identical, conformance CPU: 12 positions,
-                   64 logits each, max |diff| 4.98e-08, PASSED (the same spread
-                   as linux-x64 and osx-x64: AVX2 checking an AVX2 reference)
-Build noise      : five compiler warnings (C4244 conversions, C4297 in
-                   llama_load_mode_from_str - all upstream code) and one CMake
-                   policy warning (CMP0194, "MSVC is not an assembler for
-                   language ASM", raised inside the vendored ggml tree, which
-                   enables ASM; harmless, nothing is assembled). None of it is
-                   ours to fix.
-Reproducibility  : not measured. Only one run of the final configuration has
-                   been made, and the README already expects consecutive
+                   FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | REPACK = 1",
+                   mtmd_default_marker() = "<__media__>"), model regeneration
+                   byte-identical, conformance CPU: 12 positions, 64 logits
+                   each, max |diff| 1.16e-04, PASSED. Exit code 0 - the whole
+                   gate. (The spread is the b12891 engine's, not a machine
+                   difference: linux-x64 at b12891 measured the same 1.16e-04
+                   against the same AVX2-generated reference, where b10221 on
+                   both gave 4.98e-08. Argmax exact at every position.)
+Managed tests    : tests/CodeBrix.Ollama.ModelRunner.Tests (Release) run on
+                   this machine against THIS file, as its own executable:
+                   3,989 tests, 0 failed, 36 skipped (the opt-in live,
+                   performance and MuseCoco members), 52 s. This is what puts
+                   the b12891 struct layouts - NativeDefaultsTests,
+                   NativeMtmdTests - behind an MSVC-compiled native.
+Build noise      : 22 compiler warnings, all in upstream code: 10 x C4244
+                   (conversions, in the STL headers ggml's C++ kernels
+                   instantiate), 6 x C4068 (unknown pragma 'GCC', ggml-cpu's
+                   tiled-kernel.cpp), 3 x C4047 + 3 x C4024 (bool against
+                   ggml_tensor* at ggml.c:6947, :6967, :6984 - upstream's own
+                   ggml_add_impl / ggml_acc_impl / ggml_sub_impl calls). One
+                   CMake policy warning, CMP0194 ("MSVC is not an assembler
+                   for language ASM"), raised inside the vendored ggml tree.
+                   None of it is ours to fix.
+Reproducibility  : not measured, as at b10221 - the README expects consecutive
                    Windows links to differ (timestamp + PDB GUID).
-First-run fixes  : the scripts had never run before this day. Three runs, in
-                   order:
-                   1. (06:16 UTC) The DLL was fine - smoke test, regeneration
-                      and conformance passed - but the gate reported EVERY
-                      required export missing and then "export surface exact
-                      (0 symbols)". Cause: with the .pdb beside the DLL,
-                      `dumpbin /exports` prints "name = name (undecorated)"
-                      on every line, and the parser's pattern was anchored at
-                      end-of-line; it parsed nothing. Fixed in build-common.ps1
-                      (the name is the first token after the RVA), and a zero
-                      parse is now itself a failure. The same run showed two
-                      more things: the build-info string carried "usage: cl
-                      [ option... ]" instead of the compiler version (cl prints
-                      its banner on stderr and usage on stdout; taking the
-                      first merged line got the wrong one - now picked by
-                      content, Get-ClVersionLine); and the parsed export list,
-                      once it could be read, held 952 names of which 22 were
-                      C++-MANGLED ("?llama_graph_reserve@@...",
-                      "?gguf_write_to_buf@@..."): upstream marks internal C++
-                      functions in src/llama-ext.h and ggml/src/ggml-impl.h
-                      with LLAMA_API / GGML_API, and the wrapper's global
-                      GGML_SHARED/GGML_BUILD/LLAMA_SHARED/LLAMA_BUILD
-                      definitions made those dllexport too. On Linux/macOS the
-                      mangled names never match the llama_*/ggml_* patterns;
-                      on Windows a dllexport cannot be undone by a .def. The
-                      wrapper now defines none of the four macros and instead
-                      GENERATES a module-definition file from the built static
-                      archives (wrapper/exports-windows.cmake: every C-linkage
-                      llama_*/ggml_*/gguf_* symbol defined in them, data
-                      symbols marked DATA) - the same rule as
-                      exports-linux.map. The three gate tools were given the
-                      static CRT at the same time, so the cross-route zip runs
-                      on an ARM64 machine without Visual Studio.
-                   2. (06:24 UTC) Failed at the link: "unresolved external
-                      symbol DATA". The generator's COMMON-symbol branch tested
-                      a capture with a second MATCHES, which clobbers
-                      CMAKE_MATCH_n, and wrote a line with an empty name.
-                      Fixed (captures copied first).
-                   3. (06:25 UTC) This build. Every check ran and passed.
+First-run fix    : one, and it was in the WRAPPER, not in the Windows scripts.
+                   The first run (07:32 UTC) compiled all 105 targets and then
+                   failed at the link:
+                     vendor-hash.lib(hash.cpp.obj) : error LNK2038: mismatch
+                     detected for 'RuntimeLibrary': value 'MD_DynamicRelease'
+                     doesn't match value 'MT_StaticRelease' in
+                     mtmd.lib(mtmd-graph.cpp.obj)
+                     codebrix_llama.dll : fatal error LNK1319: 1 mismatches
+                   Cause: wrapper/CMakeLists.txt set MSVC_RUNTIME_LIBRARY on
+                   the archives it folds in whole-archive and on the gate
+                   tools - and vendor-hash (xxhash, sha1, sha256), new at
+                   b12891 and linked privately by libmtmd, is deliberately not
+                   one of them, so nothing set its runtime library and it
+                   compiled /MD. The wrapper now also sets the
+                   CMAKE_MSVC_RUNTIME_LIBRARY *variable* before
+                   add_subdirectory, which initialises the property on every
+                   target the vendored tree defines, named in that file or
+                   not; the per-target loop is kept. The second run (07:37 UTC)
+                   is this build, and every check in it passed. Only Windows
+                   saw this: the Linux and macOS builds have no CRT switch to
+                   mismatch.
 Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/win-x64/native/ : YES,
-                   2026-09-15, with llama.cpp's LICENSE beside it as
-                   LICENSE-LlamaCpp.txt. The .pdb stored under
-                   unstripped/win-x64/ (SHA256SUMS extended) in the same
-                   commit. The solution builds 0/0 with the new runtimes folder
-                   and the packed ModelRunner carries runtimes/win-x64/native/
-                   with no doubled path.
+                   2026-12-05, with llama.cpp's LICENSE beside it as
+                   LICENSE-LlamaCpp.txt (unchanged, verbatim MIT). The .pdb
+                   REPLACED under unstripped/win-x64/ and unstripped/SHA256SUMS
+                   updated in the same change; the b10221 .pdb was replaced,
+                   not kept. src/CodeBrix.Ollama.ModelRunner/Native/SHA256SUMS
+                   regenerated over the whole runtimes tree (the five
+                   non-Windows lines unchanged), its win-x64 line equal to the
+                   SHA256 above.
 
 
 ================================================================================
-win-arm64   CROSS-BUILT at b10221, GATE INCOMPLETE - OUT OF STEP, REBUILD
+win-arm64   CROSS-BUILT at b12891, PATCHED - GATE INCOMPLETE (CURRENT)
 ================================================================================
-  *** OUT OF STEP SINCE 2026-11-30. This binary is still built from llama.cpp b10221
-  (commit 815a2a59, no libmtmd). The managed binding now describes b12891 and its
-  loader REFUSES this file (the build record does not name ce94c097), so ModelRunner
-  cannot use it. A ModelRunner package MUST NOT be published until this RID is
-  rebuilt from the b12891 snapshot with the current scripts, gated, adopted and
-  recorded here in place of this entry. Everything below describes the b10221
-  build and stays true of it. ***
-  *** THIS BINARY HAS NEVER BEEN EXECUTED. Jeremy overruled the "no adoption
-  without a complete gate" rule on 2026-09-15 and adopted the cross build as
-  is, with the stated intention of rebuilding natively on an ARM64 machine if
-  it gives trouble. Everything below the Gate line is what IS known. ***
-Built            : 2026-09-16 06:26:50 UTC (2026-09-15 local)
+  *** THIS BINARY HAS NEVER BEEN EXECUTED, exactly as the b10221 one it
+  replaces had not. It was cross-built on the x64 Windows machine, where the
+  three static checks run and the three executing checks cannot. JEREMY WAS
+  SHOWN THAT AND DECIDED TO KEEP IT (2026-12-06), as he first decided on
+  2026-09-15 - ship the cross build, and rebuild natively on ARM64 if it
+  misbehaves. Everything below the Gate line is what IS known. ***
+Source           : llama.cpp tag b12891, commit
+                   ce94c097bc2e6d8023728ce9f85de8247264d8b7, llama 1.1.0-dev,
+                   ggml 1.1.1, WITH libmtmd (tools/mtmd) - llama.cpp/UPSTREAM.txt
+Built            : 2026-12-06 07:39:50 UTC (2026-12-05 local). It replaces the
+                   b10221 cross build of 2026-09-16 06:26:50 UTC (sha256
+                   82906f14..., RSDS {5CC5FCFE-D2A5-4BE0-4C4C-44205044422E}),
+                   whose entry is kept, under SUPERSEDED ENTRIES at the end of
+                   this file.
+Why rebuilt      : the snapshot moved to b12891 with libmtmd (2026-11-30) and
+                   the loader refuses any native whose build record does not
+                   name ce94c097; patches 001 + 002 as on every other slice.
 Built by         : windows\build-win-arm64.ps1 -Route CrossFromX64 (clang-cl,
-                   vcvarsall x64_arm64, target aarch64-pc-windows-msvc)
-Build host       : the same Windows 11 x64 machine as win-x64 (i7-12850HX,
-                   Visual Studio Professional 2026 18.10, MSVC toolset
-                   14.51.36231 with the ARM64 build tools, Windows SDK
-                   10.0.26100.0). NOT an ARM64 machine: this DLL has never
-                   been executed anywhere.
-Duration         : 34 s
+                   vcvarsall x64_arm64, target aarch64-pc-windows-msvc). The
+                   scripts as committed on 2026-12-01; their libmtmd and patch
+                   lines needed no change on this route either (the wrapper's
+                   static-CRT fix, made for win-x64 minutes earlier, was
+                   already in place - see that entry's First-run fix).
+Build host       : the same Windows 11 x64 machine as win-x64 (10.0.26300,
+                   i7-12850HX, Visual Studio Professional 2026 18.10, MSVC
+                   toolset 14.52.37025 with the ARM64 build tools, Windows SDK
+                   10.0.26100.0). NOT an ARM64 machine: this DLL has never been
+                   executed anywhere.
+Duration         : 64 s
 Network          : not used
 Compiler         : clang version 22.1.3 (Visual Studio's "C++ Clang tools for
-                   Windows", VC\Tools\Llvm\x64\bin\clang-cl.exe - the x64-HOSTED
-                   copy; see First-run fix), linking with link.exe from
-                   VC\Tools\MSVC\14.51.36231\bin\HostX64\ARM64
+                   Windows", VC\Tools\Llvm\x64\bin\clang-cl.exe - the
+                   x64-HOSTED copy), linking with link.exe from
+                   VC\Tools\MSVC\14.52.37025\bin\HostX64\ARM64
 cmake / ninja    : 4.4.3 / 1.13.2 (both equal to the pins)
 arch options     : -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 (reaches the
                    compiler as -march=armv8.2-a+dotprod+fp16; clang-cl accepts
@@ -432,67 +454,86 @@ extra            : -DCMAKE_C_COMPILER=<clang-cl> -DCMAKE_CXX_COMPILER=<clang-cl>
                    -DCMAKE_CXX_COMPILER_TARGET=aarch64-pc-windows-msvc
 CPU baseline     : armv8.2-a + dotprod + fp16 (compile-time; see pins.env)
 GPU backend      : none (CPU-only slice)
-CRT              : static (MultiThreaded)
-Patches applied  : none
+libmtmd          : built and folded in whole-archive (mtmd;llama;ggml;ggml-base;
+                   ggml-cpu) into the one DLL, vendor-hash linked in privately
+CRT              : static (MultiThreaded) - on every target of the vendored
+                   tree, vendor-hash included
+Patches applied  : 001-export-tok-embd-rows.patch,
+                   002-qwen3tts-subtalker-temperature.patch (applied by the
+                   script to the scratch copy, as BUILD-INFO.txt records)
 
 File             : codebrix_llama.dll
-Size             : 5,332,480 bytes
-SHA256           : 82906f14e0b47d1a7fefb0c40f65905ed3f4380e5c09a3796470515699753e41
-PDB identity     : RSDS {5CC5FCFE-D2A5-4BE0-4C4C-44205044422E}, age 1;
-                   codebrix_llama.pdb 40,366,080 bytes, sha256
-                   bbcb8c26392b0238aab248673d07fbfa3e1282f4b177f0ff912e49bbfbdf10c2,
-                   stored under unstripped/win-arm64/ (SHA256SUMS extended);
-                   `dumpbin /pdbpath:verbose` reports "PDB file found"
-Dependencies     : KERNEL32.dll ADVAPI32.dll (system-only, static CRT took)
+Size             : 9,045,504 bytes
+SHA256           : d607fec7c6d531d26c586b246eb4bdeb50d3073694c4076d3ad5be54515ce0a6
+                   *** expected NOT to reproduce, for the same reason as
+                   win-x64: the linker stamps the build time and the PDB GUID
+                   into the image. ***
+PE timestamp     : 6B151185 (Sat Dec  5 23:40:53 2026 local)
+PDB identity     : RSDS {14BC6D7A-1EDD-B9D0-4C4C-44205044422E}, age 1;
+                   codebrix_llama.pdb 64,131,072 bytes, sha256
+                   c673a1b4e2ec2ac44a6478665073353bf34ade8c716aebe7f257dd6e96e535bf,
+                   stored under unstripped/win-arm64/ uncompressed (61.2 MiB -
+                   under the 100 MB limit, over the 50 MB warning; 40,366,080
+                   bytes at b10221). `dumpbin /pdbpath:verbose` on the DLL with
+                   the .pdb beside it reports "PDB file found" (checked at
+                   adoption).
+Dependencies     : KERNEL32.dll ADVAPI32.dll (system-only; the static CRT took,
+                   and libmtmd's vendored libraries added nothing)
 Image flags      : Dynamic base, High Entropy VA, NX compatible
-Exports          : 1,172 symbols, all llama_* / ggml_* / gguf_* /
-                   codebrix_llama_* - 1,164 C functions and 6 data symbols from
-                   the generated .def plus the two identity functions; all
-                   233 LLAMA_API functions present (248/248 required incl.
-                   the extras). (More than x64 because the arm64 CPU kernels
-                   are a different set of C functions - the same reason
-                   linux-arm64 exports 1,173 to linux-x64's 1,155.)
-Gate             : INCOMPLETE. The three static checks passed: architecture
-                   ok (AA64 ARM64), 248/248 required exports, export surface
+Exports          : 1,333 symbols, all llama_* / ggml_* / gguf_* / mtmd_* /
+                   codebrix_llama_* - 1,324 C functions and 7 data symbols from
+                   the generated .def plus the two identity functions;
+                   375/375 required present (240 LLAMA_API + 120 MTMD_API +
+                   the extras), llama_model_get_tok_embd_rows (patch 001)
+                   among them. (More than win-x64's 1,312 because the ARM64
+                   CPU kernels are a different set of C functions - the same
+                   reason linux-arm64 exports more than linux-x64.)
+Gate             : INCOMPLETE. The three static checks passed: architecture ok
+                   (AA64 ARM64), 375/375 required exports, export surface
                    exact, system-only dependencies. The three EXECUTING checks
-                   - smoke test, model regeneration, conformance - were NOT
-                   RUN because an x64 host cannot execute ARM64 code, and the
-                   script reports them as failures and exits 1 by design. The
-                   ARM64 gate tools themselves were built (smoke-test.exe,
-                   generate-test-model.exe, conformance-check.exe: all
-                   AA64, all static CRT, depending only on KERNEL32 and the
-                   DLL) and staged with the DLL as
-                   output/staging/win-arm64/win-arm64-gate.zip (2,788,274
-                   bytes) on the build machine.
-Build noise      : five warnings, all deprecation (-Wdeprecated-declarations
-                   for fopen/sscanf in our own gate tools, -Wexceptions in
-                   upstream llama_load_mode_from_str). No CMake policy
-                   warning on this route.
-First-run fix    : the first cross attempt (06:26:21 UTC) stopped before
-                   compiling: build-common.ps1 looked for clang-cl under
-                   VC\Tools\Llvm\ARM64\bin first, which is the ARM64-HOSTED
-                   binary and cannot start on an x64 machine ("not a valid
-                   application for this OS platform"). Get-ClangClPath now
-                   picks the host directory from the machine's own
-                   architecture (x64 host -> x64 only; ARM64 host -> ARM64,
-                   then x64 under emulation). The second attempt built.
+                   - smoke test, model regeneration, conformance - were NOT RUN
+                   because an x64 host cannot execute ARM64 code; the script
+                   reports them as failures and exits 1 by design. The ARM64
+                   gate tools were built from the same source and staged with
+                   the DLL as output/staging/win-arm64/win-arm64-gate.zip
+                   (4,415,264 bytes) on the build machine, to finish the gate
+                   on ARM64 hardware (windows/README.txt, "FINISHING A
+                   CROSS-BUILT win-arm64").
+Managed tests    : none against this file. The ModelRunner suite ran on this
+                   machine against the win-x64 native, which is a different
+                   compiler and a different struct-layout question; nothing
+                   managed has loaded this DLL.
+Build noise      : 7 warnings, 6 of them -Wdeprecated-declarations (fopen and
+                   sscanf in our own gate tools, and upstream's deprecated
+                   declarations); no CMake policy warning on this route.
+Reproducibility  : not measured.
 Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/win-arm64/native/ : YES,
-                   2026-09-15, BY JEREMY'S DECISION, WITH THE GATE INCOMPLETE
-                   (the file the gate scripts would have refused). With
-                   llama.cpp's LICENSE beside it as LICENSE-LlamaCpp.txt; the
-                   .pdb under unstripped/win-arm64/ in the same commit. The
-                   packed ModelRunner now carries all seven RIDs.
-                   What this means for anyone reading later: the first real
-                   run of this DLL on ARM64 Windows hardware - by a consumer,
-                   or by whoever runs win-arm64-gate.zip there - IS the smoke
-                   test. If it misbehaves, the expected fix is a native
-                   rebuild with windows\build-win-arm64.ps1 on an ARM64
-                   machine (Visual Studio with the ARM64 build tools and the
-                   Clang component, cmake, ninja), which runs the whole gate
-                   and replaces this entry. If it behaves, please still run
-                   the three tools from win-arm64-gate.zip (windows/README.txt,
-                   "FINISHING A CROSS-BUILT win-arm64") and record the result
-                   here, so this slice stops being the only one never gated.
+                   2026-12-05, WITH THE GATE INCOMPLETE - the file the gate
+                   scripts would refuse, adopted for the same reason and on the
+                   same terms as the b10221 one: this repository's only Windows
+                   build machine is x64, and the release needs a b12891 ARM64
+                   slice. NOT ON PRECEDENT ALONE: the cross build's incomplete
+                   gate was put to Jeremy on 2026-12-06, with the alternative
+                   of leaving the RID out of the change, and he chose to keep
+                   it - the same decision as 2026-09-15, made again about this
+                   file (ship the cross build; a native ARM64 rebuild is the
+                   answer if it misbehaves). With llama.cpp's LICENSE beside it as
+                   LICENSE-LlamaCpp.txt; the .pdb REPLACED under
+                   unstripped/win-arm64/ and unstripped/SHA256SUMS updated in
+                   the same change.
+                   src/CodeBrix.Ollama.ModelRunner/Native/SHA256SUMS
+                   regenerated, its win-arm64 line equal to the SHA256 above.
+                   What this means for anyone reading later, unchanged from
+                   b10221: the first real run of this DLL on ARM64 Windows
+                   hardware - by a consumer, or by whoever unpacks
+                   win-arm64-gate.zip there - IS its smoke test. If it
+                   misbehaves, the expected fix is a native rebuild with
+                   windows\build-win-arm64.ps1 on an ARM64 machine (Visual
+                   Studio with the ARM64 build tools and the Clang component,
+                   cmake, ninja), which runs the whole gate and replaces this
+                   entry. If it behaves, please still run the three tools from
+                   the zip and record the result here, so this slice stops
+                   being the only one never gated.
 
 
 ================================================================================
@@ -1321,4 +1362,231 @@ Adopted into runtimes/linux-riscv64/native/ : YES, 2026-09-15, with
                    14,022,316 bytes - the "SHA256 unstripped" above is the
                    decompressed file's hash (build-id verified equal before and
                    after the round trip through xz)
+================================================================================
+
+
+The two Windows entries as they stood until 2026-12-05, word for word apart
+from their title lines and the 2026-11-30 OUT OF STEP notes, which are dropped.
+They describe the b10221 builds that were in the package from 2026-09-15 to
+2026-12-05 - the last two natives to be rebuilt at b12891 - and are kept for
+their findings (the export-parser and export-surface fixes of the first Windows
+runs, the clang-cl host-directory fix). Their binaries and their .pdb twins
+were replaced, not kept.
+
+================================================================================
+win-x64      SUPERSEDED 2026-12-05 - b10221 build, replaced by the b12891 one
+================================================================================
+Built            : 2026-09-16 06:25:25 UTC (2026-09-15 local) - the THIRD run
+                   of the day; the first two are under First-run fixes below.
+                   The first run built a working DLL (its smoke test, model
+                   regeneration and conformance all passed) but the gate's
+                   static checks were wrong in two ways and the export surface
+                   was wrong in one; this run is the first at which every
+                   check ran, was believed, and passed.
+Built by         : windows\build-win-x64.ps1 (native, MSVC)
+Build host       : Windows 11 Pro (10.0.26200, AMD64), 12th Gen Intel Core
+                   i7-12850HX; Visual Studio Professional 2026 18.10
+                   (MSVC toolset 14.51.36231, Windows SDK 10.0.26100.0)
+Duration         : 44 s (cold: the script deletes the build tree every run)
+Network          : not used - the vendored source, the conformance model and
+                   the expected logits are all files in this repository
+Compiler         : Microsoft (R) C/C++ Optimizing Compiler Version 19.51.36257
+                   for x64; link.exe 14.51
+cmake / ninja    : 4.4.3 / 1.13.2 (both equal to the pins; installed with
+                   `pip install --user cmake==4.4.3 ninja==1.13.2` - the
+                   Visual Studio-bundled cmake on this machine is 4.3.1, below
+                   the pin, and vcvarsall did not put it ahead on PATH)
+arch options     : (none) - the x64 baseline is what GGML_NATIVE=OFF gives;
+                   on MSVC that is /arch:AVX2 plus ggml's own GGML_AVX2
+                   GGML_FMA GGML_F16C __BMI2__ definitions
+CPU baseline     : x86-64 with AVX2, FMA, F16C, BMI2 (no AVX-512)
+GPU backend      : none (CPU-only slice)
+CRT              : static (MultiThreaded, -MT on every object)
+Patches applied  : none
+
+File             : codebrix_llama.dll
+Size             : 7,017,984 bytes (a DLL carries no debug info itself; there
+                   is no strip step on Windows - the .pdb is the twin)
+SHA256           : 9f70999fcfc5bc8f835af59b6adf74c027c5c2b97db215bcb8096375aeef49bd
+                   *** expected NOT to reproduce: link.exe stamps the build
+                   time and the PDB GUID into the image (see windows/README.txt).
+                   Compare size, exports and gate result, not the hash. ***
+PE timestamp     : 6AAA367E (Tue Sep 15 23:26:06 2026 local)
+PDB identity     : RSDS {0AD07C07-2F4B-48CC-A03C-C7EF14AF342B}, age 1 - the
+                   value a debugger matches the .pdb against
+Debug symbols    : codebrix_llama.pdb, 58,265,600 bytes, sha256
+                   b14d22693507ae0708397c6265f561a2df6814b71abf3d178ce76d2654398945,
+                   stored under unstripped/win-x64/ (uncompressed: under the
+                   100 MB per-file limit). `dumpbin /pdbpath:verbose` on the
+                   DLL with the .pdb beside it reports "PDB file found".
+Dependencies     : KERNEL32.dll ADVAPI32.dll - and nothing else: no
+                   VCRUNTIME140 / MSVCP140 / api-ms-win-crt-*, so no Visual C++
+                   Redistributable is needed on a user's machine. (The gate's
+                   allowed list was trimmed to exactly these two.)
+Image flags      : Dynamic base, High Entropy VA, NX compatible (linker
+                   defaults; nothing in the wrapper turns them off)
+Exports          : 1,154 symbols, all llama_* / ggml_* / gguf_* /
+                   codebrix_llama_* - 1,147 C functions and 5 data symbols
+                   (ggml_table_f32_e8m0_half, ggml_table_f32_f16,
+                   ggml_table_f32_ue4m3, ggml_table_gelu_f16,
+                   ggml_table_gelu_quick_f16) listed by the generated .def,
+                   plus the two identity functions; all 233 LLAMA_API
+                   functions present (248/248 required incl. the extras)
+Gate             : architecture ok (8664 x64), 248/248 required exports,
+                   export surface exact, system-only dependencies, smoke test
+                   passed (75/75 entry points, 1 device: CPU, system info
+                   "SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 |
+                   FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | REPACK = 1"), model
+                   regeneration byte-identical, conformance CPU: 12 positions,
+                   64 logits each, max |diff| 4.98e-08, PASSED (the same spread
+                   as linux-x64 and osx-x64: AVX2 checking an AVX2 reference)
+Build noise      : five compiler warnings (C4244 conversions, C4297 in
+                   llama_load_mode_from_str - all upstream code) and one CMake
+                   policy warning (CMP0194, "MSVC is not an assembler for
+                   language ASM", raised inside the vendored ggml tree, which
+                   enables ASM; harmless, nothing is assembled). None of it is
+                   ours to fix.
+Reproducibility  : not measured. Only one run of the final configuration has
+                   been made, and the README already expects consecutive
+                   Windows links to differ (timestamp + PDB GUID).
+First-run fixes  : the scripts had never run before this day. Three runs, in
+                   order:
+                   1. (06:16 UTC) The DLL was fine - smoke test, regeneration
+                      and conformance passed - but the gate reported EVERY
+                      required export missing and then "export surface exact
+                      (0 symbols)". Cause: with the .pdb beside the DLL,
+                      `dumpbin /exports` prints "name = name (undecorated)"
+                      on every line, and the parser's pattern was anchored at
+                      end-of-line; it parsed nothing. Fixed in build-common.ps1
+                      (the name is the first token after the RVA), and a zero
+                      parse is now itself a failure. The same run showed two
+                      more things: the build-info string carried "usage: cl
+                      [ option... ]" instead of the compiler version (cl prints
+                      its banner on stderr and usage on stdout; taking the
+                      first merged line got the wrong one - now picked by
+                      content, Get-ClVersionLine); and the parsed export list,
+                      once it could be read, held 952 names of which 22 were
+                      C++-MANGLED ("?llama_graph_reserve@@...",
+                      "?gguf_write_to_buf@@..."): upstream marks internal C++
+                      functions in src/llama-ext.h and ggml/src/ggml-impl.h
+                      with LLAMA_API / GGML_API, and the wrapper's global
+                      GGML_SHARED/GGML_BUILD/LLAMA_SHARED/LLAMA_BUILD
+                      definitions made those dllexport too. On Linux/macOS the
+                      mangled names never match the llama_*/ggml_* patterns;
+                      on Windows a dllexport cannot be undone by a .def. The
+                      wrapper now defines none of the four macros and instead
+                      GENERATES a module-definition file from the built static
+                      archives (wrapper/exports-windows.cmake: every C-linkage
+                      llama_*/ggml_*/gguf_* symbol defined in them, data
+                      symbols marked DATA) - the same rule as
+                      exports-linux.map. The three gate tools were given the
+                      static CRT at the same time, so the cross-route zip runs
+                      on an ARM64 machine without Visual Studio.
+                   2. (06:24 UTC) Failed at the link: "unresolved external
+                      symbol DATA". The generator's COMMON-symbol branch tested
+                      a capture with a second MATCHES, which clobbers
+                      CMAKE_MATCH_n, and wrote a line with an empty name.
+                      Fixed (captures copied first).
+                   3. (06:25 UTC) This build. Every check ran and passed.
+Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/win-x64/native/ : YES,
+                   2026-09-15, with llama.cpp's LICENSE beside it as
+                   LICENSE-LlamaCpp.txt. The .pdb stored under
+                   unstripped/win-x64/ (SHA256SUMS extended) in the same
+                   commit. The solution builds 0/0 with the new runtimes folder
+                   and the packed ModelRunner carries runtimes/win-x64/native/
+                   with no doubled path.
+
+
+================================================================================
+win-arm64    SUPERSEDED 2026-12-05 - b10221 cross build, replaced by the b12891 one
+================================================================================
+  *** THIS BINARY HAS NEVER BEEN EXECUTED. Jeremy overruled the "no adoption
+  without a complete gate" rule on 2026-09-15 and adopted the cross build as
+  is, with the stated intention of rebuilding natively on an ARM64 machine if
+  it gives trouble. Everything below the Gate line is what IS known. ***
+Built            : 2026-09-16 06:26:50 UTC (2026-09-15 local)
+Built by         : windows\build-win-arm64.ps1 -Route CrossFromX64 (clang-cl,
+                   vcvarsall x64_arm64, target aarch64-pc-windows-msvc)
+Build host       : the same Windows 11 x64 machine as win-x64 (i7-12850HX,
+                   Visual Studio Professional 2026 18.10, MSVC toolset
+                   14.51.36231 with the ARM64 build tools, Windows SDK
+                   10.0.26100.0). NOT an ARM64 machine: this DLL has never
+                   been executed anywhere.
+Duration         : 34 s
+Network          : not used
+Compiler         : clang version 22.1.3 (Visual Studio's "C++ Clang tools for
+                   Windows", VC\Tools\Llvm\x64\bin\clang-cl.exe - the x64-HOSTED
+                   copy; see First-run fix), linking with link.exe from
+                   VC\Tools\MSVC\14.51.36231\bin\HostX64\ARM64
+cmake / ninja    : 4.4.3 / 1.13.2 (both equal to the pins)
+arch options     : -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 (reaches the
+                   compiler as -march=armv8.2-a+dotprod+fp16; clang-cl accepts
+                   the GNU-style flag)
+extra            : -DCMAKE_C_COMPILER=<clang-cl> -DCMAKE_CXX_COMPILER=<clang-cl>
+                   -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=ARM64
+                   -DCMAKE_C_COMPILER_TARGET=aarch64-pc-windows-msvc
+                   -DCMAKE_CXX_COMPILER_TARGET=aarch64-pc-windows-msvc
+CPU baseline     : armv8.2-a + dotprod + fp16 (compile-time; see pins.env)
+GPU backend      : none (CPU-only slice)
+CRT              : static (MultiThreaded)
+Patches applied  : none
+
+File             : codebrix_llama.dll
+Size             : 5,332,480 bytes
+SHA256           : 82906f14e0b47d1a7fefb0c40f65905ed3f4380e5c09a3796470515699753e41
+PDB identity     : RSDS {5CC5FCFE-D2A5-4BE0-4C4C-44205044422E}, age 1;
+                   codebrix_llama.pdb 40,366,080 bytes, sha256
+                   bbcb8c26392b0238aab248673d07fbfa3e1282f4b177f0ff912e49bbfbdf10c2,
+                   stored under unstripped/win-arm64/ (SHA256SUMS extended);
+                   `dumpbin /pdbpath:verbose` reports "PDB file found"
+Dependencies     : KERNEL32.dll ADVAPI32.dll (system-only, static CRT took)
+Image flags      : Dynamic base, High Entropy VA, NX compatible
+Exports          : 1,172 symbols, all llama_* / ggml_* / gguf_* /
+                   codebrix_llama_* - 1,164 C functions and 6 data symbols from
+                   the generated .def plus the two identity functions; all
+                   233 LLAMA_API functions present (248/248 required incl.
+                   the extras). (More than x64 because the arm64 CPU kernels
+                   are a different set of C functions - the same reason
+                   linux-arm64 exports 1,173 to linux-x64's 1,155.)
+Gate             : INCOMPLETE. The three static checks passed: architecture
+                   ok (AA64 ARM64), 248/248 required exports, export surface
+                   exact, system-only dependencies. The three EXECUTING checks
+                   - smoke test, model regeneration, conformance - were NOT
+                   RUN because an x64 host cannot execute ARM64 code, and the
+                   script reports them as failures and exits 1 by design. The
+                   ARM64 gate tools themselves were built (smoke-test.exe,
+                   generate-test-model.exe, conformance-check.exe: all
+                   AA64, all static CRT, depending only on KERNEL32 and the
+                   DLL) and staged with the DLL as
+                   output/staging/win-arm64/win-arm64-gate.zip (2,788,274
+                   bytes) on the build machine.
+Build noise      : five warnings, all deprecation (-Wdeprecated-declarations
+                   for fopen/sscanf in our own gate tools, -Wexceptions in
+                   upstream llama_load_mode_from_str). No CMake policy
+                   warning on this route.
+First-run fix    : the first cross attempt (06:26:21 UTC) stopped before
+                   compiling: build-common.ps1 looked for clang-cl under
+                   VC\Tools\Llvm\ARM64\bin first, which is the ARM64-HOSTED
+                   binary and cannot start on an x64 machine ("not a valid
+                   application for this OS platform"). Get-ClangClPath now
+                   picks the host directory from the machine's own
+                   architecture (x64 host -> x64 only; ARM64 host -> ARM64,
+                   then x64 under emulation). The second attempt built.
+Adopted into src/CodeBrix.Ollama.ModelRunner/runtimes/win-arm64/native/ : YES,
+                   2026-09-15, BY JEREMY'S DECISION, WITH THE GATE INCOMPLETE
+                   (the file the gate scripts would have refused). With
+                   llama.cpp's LICENSE beside it as LICENSE-LlamaCpp.txt; the
+                   .pdb under unstripped/win-arm64/ in the same commit. The
+                   packed ModelRunner now carries all seven RIDs.
+                   What this means for anyone reading later: the first real
+                   run of this DLL on ARM64 Windows hardware - by a consumer,
+                   or by whoever runs win-arm64-gate.zip there - IS the smoke
+                   test. If it misbehaves, the expected fix is a native
+                   rebuild with windows\build-win-arm64.ps1 on an ARM64
+                   machine (Visual Studio with the ARM64 build tools and the
+                   Clang component, cmake, ninja), which runs the whole gate
+                   and replaces this entry. If it behaves, please still run
+                   the three tools from win-arm64-gate.zip (windows/README.txt,
+                   "FINISHING A CROSS-BUILT win-arm64") and record the result
+                   here, so this slice stops being the only one never gated.
 ================================================================================
