@@ -2,6 +2,14 @@
 llama-native-tools/windows - building codebrix_llama.dll for win-x64 and win-arm64
 ================================================================================
 
+>>> 2026-12-05: THE LINUX SLICES ARE DONE - all three rebuilt at b12891 with both
+    patches, gated and adopted (../BUILD-PROVENANCE.txt). win-x64 and
+    win-arm64 are now the ONLY natives out of step, and the only thing between
+    this tree and a ModelRunner release. When regenerating
+    src\CodeBrix.Ollama.ModelRunner\Native\SHA256SUMS, run it over the whole
+    runtimes\ tree as before, so the new Linux lines (already in the file)
+    stay as they are. <<<
+
 >>> STATUS 2026-11-30: BOTH WINDOWS SLICES NEED REBUILDING BEFORE ANY RELEASE.
     The vendored snapshot moved to llama.cpp b12891 (with libmtmd) and the
     managed binding moved with it; the two DLLs in the package are still the

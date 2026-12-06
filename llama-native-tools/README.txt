@@ -119,9 +119,10 @@ WHICH README TO READ
 Each one lists the tools to install on that machine, with the exact command,
 and nothing else is needed.
 
-  >>> STATUS 2026-11-30 - RELEASE BLOCKER: THE SEVEN SHIPPED NATIVES ARE AT TWO
-      DIFFERENT llama.cpp COMMITS, AND FIVE OF THEM ARE OUT OF STEP WITH THE
-      MANAGED BINDING.
+  >>> STATUS 2026-11-30, UPDATED 2026-12-05 - RELEASE BLOCKER: THE SEVEN SHIPPED
+      NATIVES ARE AT TWO DIFFERENT llama.cpp COMMITS, AND TWO OF THEM (THE
+      WINDOWS PAIR) ARE STILL OUT OF STEP WITH THE MANAGED BINDING. The
+      history of how it got here follows.
 
       The vendored snapshot moved from b10221 to b12891 (commit ce94c097, with
       libmtmd for text-to-speech - llama.cpp/UPSTREAM.txt) and the managed
@@ -146,7 +147,14 @@ and nothing else is needed.
       the two patches now in patches/ (for the Qwen3-TTS driver), gated and
       re-adopted. The five rebuilds above will apply the same two patches -
       every platform's script applies everything in patches/ - and the shared
-      smoke test now requires the two entry points patch 001 exports. <<<
+      smoke test now requires the two entry points patch 001 exports.
+
+      2026-12-05: the three Linux slices (linux-x64, linux-arm64,
+      linux-riscv64) were rebuilt from the b12891 snapshot with both patches
+      on the x86_64 laptop (linux-x64 native, the other two under qemu-user),
+      gated and adopted - BUILD-PROVENANCE.txt. TWO REMAIN OUT OF STEP:
+      win-x64 and win-arm64, to be built with windows\build-win-*.ps1. The
+      publishing rule above still holds until they are in. <<<
 
   >>> STATUS 2026-09-15 (history; superseded by the block above for everything
       that concerns which commit each RID is at): ALL SEVEN slices are built and adopted - six with the

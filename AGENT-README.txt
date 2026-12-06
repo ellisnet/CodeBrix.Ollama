@@ -3750,16 +3750,16 @@ GpuLayers has nothing to offload to except on Apple Silicon. On Metal, THE
 FIRST LOAD IN A PROCESS COMPILES THE ENGINE'S SHADERS (some thirty groups of
 them), so it is noticeably slower than the loads after it.
 
-*** THIS SOURCE TREE, AS OF 2026-12-01: THE LINUX AND WINDOWS NATIVES ARE OUT
-OF STEP. *** Only the two macOS libraries (osx-arm64, osx-x64) have been
-rebuilt at b12891, with libmtmd and both patches. The five Linux and Windows
-libraries (linux-x64, linux-arm64, linux-riscv64, win-x64, win-arm64) are
+*** THIS SOURCE TREE, AS OF 2026-12-05: THE WINDOWS NATIVES ARE OUT OF STEP.
+*** The two macOS libraries (osx-arm64, osx-x64) and the three Linux libraries
+(linux-x64, linux-arm64, linux-riscv64) have been rebuilt at b12891, with
+libmtmd and both patches. The two Windows libraries (win-x64, win-arm64) are
 still the b10221 builds, and the check described below REFUSES them: on those
 platforms every GGUF load -- ModelRunner.LoadAsync, ProbeAsync, QuantizeAsync,
 and the Maya1 and Qwen3-TTS speech models -- fails with a
 NativeLibraryException saying that the library's build record does not name
 commit ce94c097. The ONNX road, VoxCPM2 included, never loads the native and is
-unaffected. NO PACKAGE MAY BE PUBLISHED FROM THIS TREE until those five have
+unaffected. NO PACKAGE MAY BE PUBLISHED FROM THIS TREE until those two have
 been rebuilt from the b12891 snapshot WITH THE PATCHES, gated and adopted;
 MAINTAINER-README.txt carries the checklist. This paragraph is removed when
 that is done.
@@ -4414,16 +4414,16 @@ is 'y'"
     layout, and whether a RuntimeIdentifier was set for a different platform.
 
 "...reports the build record '...', which does not name upstream llama.cpp
-commit ce94c097" -- on Linux or Windows
-    EXPECTED IN THIS SOURCE TREE AS OF 2026-12-01. The binding is at llama.cpp
-    b12891, and only the two macOS natives have been rebuilt; the five Linux
-    and Windows natives are still the b10221 builds and are refused on
+commit ce94c097" -- on Windows
+    EXPECTED IN THIS SOURCE TREE AS OF 2026-12-05. The binding is at llama.cpp
+    b12891, and the macOS and Linux natives have been rebuilt; the two
+    Windows natives are still the b10221 builds and are refused on
     purpose, because the parameter structures changed between the two. No
     setting works round it. The native libraries have to be rebuilt from the
     b12891 snapshot with both patches and adopted (MAINTAINER-README.txt), and
     no package may be published before that. Meanwhile the ONNX road, VoxCPM2
-    among it, runs on every platform. On macOS, the same message means a stale
-    copy of the native reached the output folder.
+    among it, runs on every platform. On macOS or Linux, the same message
+    means a stale copy of the native reached the output folder.
 
 The load fails with a message about memory, or the process is killed
     ContextSize. Leave it null and a modern model asks for its full trained

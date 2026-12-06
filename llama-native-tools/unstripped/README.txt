@@ -64,6 +64,27 @@ one is ever stored, follows whichever rule its size needs.
 
 STORED SO FAR
 --------------------------------------------------------------------------------
+  2026-12-05 - ALL THREE LINUX TWINS REPLACED (llama.cpp b12891, with libmtmd,
+             built with ../patches/001 and 002). The 2026-09-15 linux-x64,
+             linux-arm64 and linux-riscv64 entries further down describe the
+             b10221 twins, which were REPLACED, not kept. Now stored, all from
+             this laptop's output/ tree (container route; arm64 and riscv64
+             under qemu-user), each as libcodebrix_llama.so.xz (xz -9e):
+  linux-x64  30,301,620 bytes; decompresses to the 162,972,424-byte
+             unstripped ELF, sha256 b3c9babd.... Build-id
+             2194c7a6ca0278e9cc97ae0a8a9a3cd310cd18b6, verified equal on the
+             shipped file at adoption and after the xz round trip.
+  linux-arm64 28,764,748 bytes; decompresses to the 157,739,568-byte
+             unstripped ELF, sha256 b88ae90f.... Build-id
+             e915e5ab13180f7a50d7171e887673f9326dc2b9, verified equal on the
+             shipped file at adoption and after the xz round trip.
+  linux-riscv64 22,757,904 bytes; decompresses to the 97,688,336-byte
+             unstripped ELF, sha256 226660a4.... Build-id
+             da790d9aecee904e9081d11557c0cbc01504d0fb, verified equal on the
+             shipped file at adoption and after the xz round trip.
+             The two Windows .pdb files below are still the b10221 ones,
+             matching the b10221 DLLs still in the package.
+
   2026-12-01 - BOTH macOS TWINS REPLACED AGAIN (llama.cpp b12891, with libmtmd,
              built with ../patches/001 and 002). The 2026-11-30 entry below
              describes the unpatched b12891 twins, which were REPLACED, not
@@ -105,20 +126,20 @@ STORED SO FAR
              ../BUILD-PROVENANCE.txt), so a fresh rebuild's twin would carry
              a different UUID, would not match the shipped binary, and must
              never be substituted for the file stored here.
-  linux-x64  stored 2026-09-15 from this laptop's output/ tree (container route,
+  linux-x64  (b10221, replaced 2026-12-05) stored 2026-09-15 from this laptop's output/ tree (container route,
              native x86_64) as libcodebrix_llama.so.xz, 17,829,980 bytes; it
              decompresses to the 114,326,288-byte unstripped ELF, full DWARF,
              sha256 40c32e86... (the BUILD-PROVENANCE "SHA256 unstripped" line).
              Build-id fd7e8b30909507f14bf523c03c402c40e1ae4f98, verified equal
              on the shipped file at adoption and again after the round trip
              through xz.
-  linux-arm64 stored 2026-09-15 from this laptop's output/ tree (container
+  linux-arm64 (b10221, replaced 2026-12-05) stored 2026-09-15 from this laptop's output/ tree (container
              route under qemu-user emulation) as libcodebrix_llama.so.xz,
              16,999,208 bytes; decompresses to the 112,111,304-byte unstripped
              ELF, sha256 321c65e1.... Build-id
              ed211a6aa0b77d2c5d13bf07eed093d6b448de27, verified equal on the
              shipped file at adoption and after the xz round trip.
-  linux-riscv64 stored 2026-09-15 from this laptop's output/ tree (container
+  linux-riscv64 (b10221, replaced 2026-12-05) stored 2026-09-15 from this laptop's output/ tree (container
              route under qemu-user emulation) as libcodebrix_llama.so.xz,
              14,022,316 bytes; decompresses to the 79,725,640-byte unstripped
              ELF, sha256 2ff7bf71.... Build-id

@@ -63,11 +63,12 @@ holder, and one of these four things can span several of them.
      libcodebrix_llama.so / codebrix_llama.dll compiled from exactly that
      source, one per runtime identifier - all seven of them as of 2026-09-16:
      linux-arm64, linux-riscv64, linux-x64, osx-arm64, osx-x64, win-arm64 and
-     win-x64. AS OF 2026-12-01 THEY ARE NOT ALL BUILT FROM THE SAME SOURCE:
-     osx-arm64 and osx-x64 were rebuilt from the b12891 snapshot with the two
-     patches entry 1 names, and the five Linux and Windows libraries in the
-     working tree are still the b10221 builds of 2026-09-15, unpatched and
-     without libmtmd. They are to be rebuilt from the b12891 snapshot before
+     win-x64. AS OF 2026-12-05 THEY ARE NOT ALL BUILT FROM THE SAME SOURCE:
+     osx-arm64 and osx-x64 (2026-12-01) and linux-x64, linux-arm64 and
+     linux-riscv64 (2026-12-05) were rebuilt from the b12891 snapshot with the
+     two patches entry 1 names, and the two Windows libraries in the working
+     tree are still the b10221 builds of 2026-09-15, unpatched and without
+     libmtmd. They are to be rebuilt from the b12891 snapshot before
      any package is published (MAINTAINER-README.txt, BEFORE THE NEXT
      RELEASE); until then this file describes both.
 
@@ -196,9 +197,10 @@ WHAT WAS MODIFIED
           before top-k and top-p, as the publisher's reference code does.
           Upstream passed the value down and then dropped it.
 
-    The osx-arm64 and osx-x64 libraries built on 2026-12-01 carry both. The
-    five Linux and Windows libraries in the working tree are the unpatched
-    b10221 builds and will carry both when they are rebuilt; the shared smoke
+    The osx-arm64 and osx-x64 libraries built on 2026-12-01 and the three
+    Linux libraries built on 2026-12-05 carry both. The two Windows libraries
+    in the working tree are the unpatched b10221 builds and will carry both
+    when they are rebuilt; the shared smoke
     test requires llama_model_get_tok_embd_rows, which only patch 001
     exports, so a build without it fails its gate. Each patch file's own
     header says what it fixes and when it can be dropped.
@@ -269,8 +271,8 @@ llama:      1.1.0-dev (CMakeLists.txt; what llama_version() returns)
 ggml:       1.1.1 (ggml/CMakeLists.txt)
 Previously: tag b10221, commit 815a2a5915f22ce6a760c676389c5dfe8535c08f
             (2026-08-01, ggml 0.18.0) - the snapshot until 2026-11-30, and
-            still the source of the five Linux and Windows libraries in the
-            working tree until they are rebuilt
+            still the source of the two Windows libraries in the working
+            tree until they are rebuilt
 Licence:    MIT (upstream file: LICENSE)
 Vendored:   llama-native-tools/llama.cpp/  (subset; see UPSTREAM.txt)
 Patches:    llama-native-tools/patches/001-export-tok-embd-rows.patch and
@@ -2410,8 +2412,8 @@ Vendored:   llama-native-tools/llama.cpp/vendor/ - copied with the rest of the
             b12891 snapshot (entry 1), unmodified, exactly as upstream
             llama.cpp carries them; vendor/cpp-httplib/ was left out
 Compiled:   into the b12891 native libraries (osx-arm64 and osx-x64 as of
-            2026-12-01; the five Linux and Windows libraries when they are
-            rebuilt), as libmtmd's private link dependencies: miniaudio,
+            2026-12-01, the three Linux libraries as of 2026-12-05; the two
+            Windows libraries when they are rebuilt), as libmtmd's private link dependencies: miniaudio,
             stb_image and the vendor-hash archive. NOT compiled: subprocess.h
             and nlohmann/json.
 

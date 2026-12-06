@@ -25,9 +25,9 @@ can be dropped.
       drawn at 1.0.
 
 Both are applied by every platform's build. On 2026-12-01 they were applied and
-gated on osx-arm64 and osx-x64 (../BUILD-PROVENANCE.txt). The five Linux and
-Windows RIDs, still at b10221 and out of step, will apply them when they are
-rebuilt at b12891; the shared smoke test (../smoke-test.c) requires the two
+gated on osx-arm64 and osx-x64, and on 2026-12-05 on linux-x64, linux-arm64
+and linux-riscv64 (../BUILD-PROVENANCE.txt). The two Windows RIDs, still at
+b10221 and out of step, will apply them when they are rebuilt at b12891; the shared smoke test (../smoke-test.c) requires the two
 exported getters, so a build without patch 001 fails its gate. Before this, all
 seven RIDs were built from the b10221 snapshot (2026-09-15) and both macOS
 slices from the b12891 snapshot (2026-11-30) without any patch.

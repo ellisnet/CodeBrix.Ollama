@@ -50,17 +50,17 @@ ModelRunner loads a GGUF file and runs it in-process over a self-built
 llama.cpp engine bound through hand-written P/Invoke. An application uses the
 first to get a path and hands that path to the second.
 
-THE STATE OF THINGS, 2026-12-01
+THE STATE OF THINGS, 2026-12-05
 -------------------------------
-  * *** RELEASE BLOCKER, SINCE 2026-11-30: FIVE OF THE SEVEN SHIPPED NATIVES
+  * *** RELEASE BLOCKER, SINCE 2026-11-30: TWO OF THE SEVEN SHIPPED NATIVES
     ARE OUT OF STEP WITH THE MANAGED BINDING. *** The vendored llama.cpp moved
     from b10221 to b12891 (commit ce94c097, with libmtmd) and the binding moved
-    with it; only osx-arm64 and osx-x64 were rebuilt. linux-x64, linux-arm64,
-    linux-riscv64, win-x64 and win-arm64 are still the b10221 builds, the
-    loader refuses them, and ModelRunner's GGUF road on those platforms fails
-    at load with a NativeLibraryException (the ONNX road needs no native and
-    is unaffected). NO ModelRunner PACKAGE MAY BE PUBLISHED until all
-    five are rebuilt WITH THE TWO PATCHES in llama-native-tools/patches/,
+    with it; osx-arm64 and osx-x64 were rebuilt on 2026-12-01, and linux-x64,
+    linux-arm64 and linux-riscv64 on 2026-12-05. win-x64 and win-arm64 are
+    still the b10221 builds, the loader refuses them, and ModelRunner's GGUF
+    road on Windows fails at load with a NativeLibraryException (the ONNX road
+    needs no native and is unaffected). NO ModelRunner PACKAGE MAY BE
+    PUBLISHED until both are rebuilt WITH THE TWO PATCHES in llama-native-tools/patches/,
     gated and adopted. BEFORE THE NEXT RELEASE (under PACKAGING AND
     PUBLISHING) is the checklist; THE b12891 RE-VENDOR (under THE NATIVE
     LIBRARIES) is the record.
@@ -4005,8 +4005,8 @@ the same one:
                 seven graphs, and the managed engine runs them
 
 So VoxCPM2 runs wherever .NET does, and Maya1 and Qwen3-TTS need a native that
-is at the vendored commit - which, until the five Linux and Windows natives are
-rebuilt, means macOS only (see BEFORE THE NEXT RELEASE).
+is at the vendored commit - which, until the two Windows natives are rebuilt,
+means macOS and Linux only (see BEFORE THE NEXT RELEASE).
 
 THE PIECES
 ----------
@@ -4695,19 +4695,18 @@ PACKAGING AND PUBLISHING
 ========================
 Read the checklist first; the rest of this section is how packing works.
 
-BEFORE THE NEXT RELEASE - WHAT IS STILL OPEN (as of 2026-12-01)
+BEFORE THE NEXT RELEASE - WHAT IS STILL OPEN (as of 2026-12-05)
 ---------------------------------------------------------------
 Nothing may be published while item 1 is open. Delete an item in the same
 change that closes it.
 
-  1. *** REBUILD THE FIVE OUT-OF-STEP NATIVES AT b12891, WITH BOTH PATCHES. ***
+  1. *** REBUILD THE TWO OUT-OF-STEP NATIVES AT b12891, WITH BOTH PATCHES. ***
      The vendored snapshot and the managed binding are at b12891 (ce94c097);
-     these five shipped natives are still the b10221 builds, and the loader
-     refuses every one of them:
+     these two shipped natives are still the b10221 builds, and the loader
+     refuses both of them (the three Linux natives were rebuilt, gated and
+     adopted on 2026-12-05, and the offline ModelRunner suite passed on
+     linux-x64 - BUILD-PROVENANCE.txt):
 
-         linux-x64       linux/build.sh       (manylinux container, native)
-         linux-arm64     linux/build.sh       (container under qemu-user)
-         linux-riscv64   linux/build.sh       (container under qemu-user)
          win-x64         windows\build-win-x64.ps1
          win-arm64       windows\build-win-arm64.ps1 (cross-built on x64, as
                          before, or natively on an ARM64 machine)
@@ -4722,12 +4721,12 @@ change that closes it.
      conformance); adopt the library with LICENSE-LlamaCpp.txt; store the
      unstripped twin; replace the RID's OUT OF STEP entry in
      BUILD-PROVENANCE.txt (with its "Patches applied" line); regenerate
-     src/CodeBrix.Ollama.ModelRunner/Native/SHA256SUMS. These scripts have NOT
-     been run since the libmtmd and patch changes, so expect first-run
-     findings as at b10221. Then RUN THE OFFLINE ModelRunner SUITE ON EACH
-     PLATFORM THAT CAN EXECUTE IT - linux-x64 and win-x64 at least - because
+     src/CodeBrix.Ollama.ModelRunner/Native/SHA256SUMS. The Windows scripts have
+     NOT been run since the libmtmd and patch changes, so expect first-run
+     findings as at b10221 (the Linux scripts needed none). Then RUN THE
+     OFFLINE ModelRunner SUITE ON win-x64 - because
      NativeDefaultsTests and NativeMtmdTests are what prove the b12891 struct
-     layouts against that platform's compiler. When all five are in, remove
+     layouts against that platform's compiler. When both are in, remove
      the banner at the top of BUILD-PROVENANCE.txt and the STATUS block in
      llama-native-tools/README.txt, and update THE STATE OF THINGS and THE
      b12891 RE-VENDOR here.
@@ -4886,9 +4885,10 @@ ships one there.
 
 WHICH RIDS EXIST TODAY, per llama-native-tools/BUILD-PROVENANCE.txt. *** SINCE
 2026-11-30 THEY ARE AT TWO DIFFERENT llama.cpp COMMITS: osx-arm64 and osx-x64
-at b12891 (patched, 2026-12-01), the other five at b10221 and OUT OF STEP - see
-THE b12891 RE-VENDOR below. *** The history that follows is the b10221
-adoption, which is still what the five Linux and Windows files are. OSX-X64
+at b12891 (patched, 2026-12-01), the three Linux RIDs at b12891 (patched,
+2026-12-05), win-x64 and win-arm64 at b10221 and OUT OF STEP - see THE b12891
+RE-VENDOR below. *** The history that follows is the b10221 adoption, which is
+still what the two Windows files are. OSX-X64
 and OSX-ARM64, both built, gated and adopted on 2026-09-15 - x64 on the Intel
 Mac mini (CPU only), arm64 on the Apple Silicon Mac mini (CPU + Metal). Both
 carry a macOS floor of 13.3. The arm64 run found that the original 11.0 floor
@@ -5086,15 +5086,20 @@ about 72 MB each (72,056,844 and 73,062,189 bytes) and are stored under
 llama-native-tools/unstripped/, which GitHub warns about on push (over 50 MB);
 they are not packed.
 
-THE FIVE THAT ARE NOT. linux-x64, linux-arm64, linux-riscv64, win-x64 and
-win-arm64 are still the b10221 builds, their BUILD-PROVENANCE.txt entries are
-headed OUT OF STEP, and a banner at the top of that file says so. The build
-scripts were updated for libmtmd and the patches on 2026-11-30 and 2026-12-01
-but have NOT been run at b12891 on either platform - so the first Linux and the
-first Windows build will be the first test of those script changes, the same
-way the first runs at b10221 were (see WHICH RIDS EXIST TODAY above). Until
-they are rebuilt, the GGUF road on those five RIDs fails when the native is
-loaded, with a NativeLibraryException naming the commit - Maya1 and Qwen3-TTS
+THE THREE LINUX ONES, 2026-12-05. linux-x64, linux-arm64 and linux-riscv64
+were rebuilt from the b12891 snapshot with both patches on the x86_64 laptop
+(linux-x64 native, the other two under qemu-user), passed the whole gate on the
+first run - the 2026-11-30 script changes needed no fix - and were adopted; the
+offline ModelRunner suite passed on linux-x64. Their BUILD-PROVENANCE.txt
+entries are CURRENT. arm64 and riscv64 have run only under emulation.
+
+THE TWO THAT ARE NOT. win-x64 and win-arm64 are still the b10221 builds, their
+BUILD-PROVENANCE.txt entries are headed OUT OF STEP, and a banner at the top of
+that file says so. The Windows scripts were updated for libmtmd and the patches
+on 2026-11-30 and 2026-12-01 but have NOT been run at b12891 - so the first
+Windows build will be the first test of those script changes, the same way the
+first runs at b10221 were (see WHICH RIDS EXIST TODAY above). Until they are
+rebuilt, the GGUF road on those two RIDs fails when the native is loaded, with a NativeLibraryException naming the commit - Maya1 and Qwen3-TTS
 with it. The ONNX road never loads the native and still runs there, VoxCPM2
 included. BEFORE THE NEXT RELEASE has the checklist.
 

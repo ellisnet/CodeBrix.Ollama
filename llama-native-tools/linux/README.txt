@@ -3,7 +3,19 @@ llama-native-tools/linux - building libcodebrix_llama.so for linux-x64,
                            linux-arm64 and linux-riscv64
 ================================================================================
 
->>> STATUS 2026-11-30: ALL THREE LINUX SLICES NEED REBUILDING BEFORE ANY RELEASE.
+>>> STATUS 2026-12-05: ALL THREE SLICES REBUILT AT b12891, GATED AND ADOPTED - on
+    the x86_64 LMDE 7 laptop with podman 5.4.2, in the existing derived images
+    (reused, no network step): linux-x64 natively (36 s in the container),
+    linux-arm64 and linux-riscv64 under qemu-user emulation (712 s and 761 s).
+    Both patches applied, libmtmd folded in, the whole gate passed on all
+    three (375/375 required exports, smoke test, model regeneration,
+    conformance max |diff| 1.16e-04). The 2026-11-30 script changes for
+    libmtmd worked on their first run and needed no fix. Adopted with the
+    unstripped twins (xz) and both SHA256SUMS regenerated; the offline
+    ModelRunner suite passed on linux-x64. ../BUILD-PROVENANCE.txt has the
+    entries. <<<
+
+>>> STATUS 2026-11-30 (history): ALL THREE LINUX SLICES NEED REBUILDING BEFORE ANY RELEASE.
     The vendored snapshot moved to llama.cpp b12891 (with libmtmd) and the
     managed binding moved with it; the three .so files in the package are
     still the b10221 builds of 2026-09-15 and the binding now refuses to load
