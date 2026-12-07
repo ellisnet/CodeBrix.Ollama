@@ -19,11 +19,11 @@
          feed it what the line editor emits and read the screen back, which is the only way to
          show that the bytes are RIGHT and not merely unchanged. The library itself keeps its
          zero references. -->
-    <PackageReference Include="CodeBrix.Terminal.MitLicenseForever" Version="1.0.250.30" />
+    <PackageReference Include="CodeBrix.Terminal.MitLicenseForever" Version="1.0.284.1067" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
-    <PackageReference Include="SilverAssertions.ApacheLicenseForever" Version="1.0.248.1071" />
+    <PackageReference Include="SilverAssertions.ApacheLicenseForever" Version="1.0.335.145" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
